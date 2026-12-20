@@ -42,8 +42,10 @@
     Root folder for the timestamped output folder. Default: C:\MS_DATA\IntuneDiagnostics
 
 .PARAMETER TssArguments
-    Optional TSS arguments that replace the preset's TSS arguments, for example:
+    Optional TSS arguments that replace the preset's TSS arguments, written as
+    '-Name','value' pairs or '-Switch' entries, for example:
     -TssArguments '-CollectLog','DND_SetupReport','-Mini'
+    They are converted to named parameters before TSS.ps1 is called.
     -AcceptEula and -LogFolderPath are always added by this script.
 
 .PARAMETER SkipTss
@@ -114,9 +116,9 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $presets = @{
-    Autopilot  = @{ TssArgs = @('-CollectLog', 'DND_SetupReport'); MdmAreas = 'DeviceEnrollment;DeviceProvisioning;Autopilot'; CopyIme = $false }
-    MDM        = @{ TssArgs = @('-CollectLog', 'DND_SetupReport'); MdmAreas = 'DeviceEnrollment;DeviceProvisioning';           CopyIme = $false }
-    IntuneSync = @{ TssArgs = @('-CollectLog', 'DND_SetupReport'); MdmAreas = 'DeviceEnrollment';                              CopyIme = $true  }
+    Autopilot  = @{ TssArgs = @{ CollectLog = 'DND_SetupReport' }; MdmAreas = 'DeviceEnrollment;DeviceProvisioning;Autopilot'; CopyIme = $false }
+    MDM        = @{ TssArgs = @{ CollectLog = 'DND_SetupReport' }; MdmAreas = 'DeviceEnrollment;DeviceProvisioning';           CopyIme = $false }
+    IntuneSync = @{ TssArgs = @{ CollectLog = 'DND_SetupReport' }; MdmAreas = 'DeviceEnrollment';                              CopyIme = $true  }
 }
 
 function Write-Step {
@@ -157,11 +159,42 @@ function Test-TssPrerequisite {
     return $true
 }
 
+function ConvertTo-TssParameter {
+    # Converts '-Name','value' / '-Switch' tokens into a hashtable for named splatting.
+    # (Splatting a plain array would pass '-Name' strings to TSS.ps1 as positional values.)
+    param ([string[]]$Tokens)
+    $parameters = [ordered]@{}
+    $i = 0
+    while ($i -lt $Tokens.Count) {
+        if ($Tokens[$i] -notmatch '^-(\w+)$') {
+            throw "Unexpected TSS argument '$($Tokens[$i])'. Use '-Name','value' pairs or '-Switch' entries."
+        }
+        $name = $Matches[1]
+        if (($i + 1) -lt $Tokens.Count -and $Tokens[$i + 1] -notmatch '^-\w+$') {
+            $parameters[$name] = $Tokens[$i + 1]
+            $i += 2
+        }
+        else {
+            $parameters[$name] = $true
+            $i++
+        }
+    }
+    return $parameters
+}
+
+function Format-TssCommand {
+    param ([System.Collections.IDictionary]$Parameters)
+    $parts = foreach ($key in $Parameters.Keys) {
+        if ($Parameters[$key] -is [bool]) { "-$key" } else { "-$key '$($Parameters[$key])'" }
+    }
+    return '.\TSS.ps1 ' + ($parts -join ' ')
+}
+
 function Invoke-Tss {
-    param ([string]$Folder, [string[]]$Arguments)
+    param ([string]$Folder, [System.Collections.IDictionary]$Parameters)
     Push-Location -Path $Folder
     try {
-        & (Join-Path -Path $Folder -ChildPath 'TSS.ps1') @Arguments
+        & (Join-Path -Path $Folder -ChildPath 'TSS.ps1') @Parameters
     }
     finally {
         Pop-Location
@@ -188,7 +221,7 @@ try {
             if (-not $tssReady) { $results.TSS = 'Not run - prerequisites not met (see messages above)' }
             elseif ($UpdateTss) {
                 Write-Step 'Updating the TSS package (TSS.ps1 -Update)...'
-                try { Invoke-Tss -Folder $TssPath -Arguments @('-Update') }
+                try { Invoke-Tss -Folder $TssPath -Parameters @{ Update = $true } }
                 catch { Write-Step "TSS update failed; continuing with the installed version: $($_.Exception.Message)" 'Yellow' }
             }
         }
@@ -198,7 +231,7 @@ try {
     if ($ListScenarios) {
         if ($tssReady) {
             Write-Step 'Scenario traces supported by this TSS version:'
-            Invoke-Tss -Folder $TssPath -Arguments @('-ListSupportedScenarioTrace')
+            Invoke-Tss -Folder $TssPath -Parameters @{ ListSupportedScenarioTrace = $true }
             Write-Host ''
             Write-Host "For component traces run: .\TSS.ps1 -ListSupportedTrace   |   For keyword help: .\TSS.ps1 -Help <keyword>" -ForegroundColor Gray
         }
@@ -218,15 +251,18 @@ try {
         $tssOut  = Join-Path -Path $runFolder -ChildPath 'TSS'
         New-Item -Path $tssOut -ItemType Directory -Force | Out-Null
 
-        $tssArgs = if ($TssArguments) { $TssArguments } else { $preset.TssArgs }
-        $tssArgs = @($tssArgs) + @('-AcceptEula', '-LogFolderPath', $tssOut)
-        if ($RemoteRun) { $tssArgs += '-RemoteRun' }
+        $tssParams = [ordered]@{}
+        $source = if ($TssArguments) { ConvertTo-TssParameter -Tokens $TssArguments } else { $preset.TssArgs }
+        foreach ($key in $source.Keys) { $tssParams[$key] = $source[$key] }
+        $tssParams['AcceptEula']    = $true
+        $tssParams['LogFolderPath'] = $tssOut
+        if ($RemoteRun) { $tssParams['RemoteRun'] = $true }
 
-        Write-Step ("Running TSS: .\TSS.ps1 {0}" -f ($tssArgs -join ' '))
+        Write-Step ("Running TSS: {0}" -f (Format-TssCommand -Parameters $tssParams))
         Write-Step 'This can take several minutes. Do not close the window.' 'Gray'
 
         try {
-            Invoke-Tss -Folder $TssPath -Arguments $tssArgs
+            Invoke-Tss -Folder $TssPath -Parameters $tssParams
             $results.TSS = "Completed - $tssOut"
         }
         catch {
@@ -234,7 +270,7 @@ try {
             Write-Step "TSS reported an error: $($_.Exception.Message)" 'Red'
             # Microsoft's documented clean-up after an unexpected TSS error
             Write-Step 'Stopping any traces left running (TSS.ps1 -Stop -noBasiclog -noXray)...' 'Yellow'
-            try { Invoke-Tss -Folder $TssPath -Arguments @('-Stop', '-noBasiclog', '-noXray') }
+            try { Invoke-Tss -Folder $TssPath -Parameters @{ Stop = $true; noBasiclog = $true; noXray = $true } }
             catch { Write-Step "Clean-up also failed: $($_.Exception.Message). Close this window and open a new elevated PowerShell window." 'Red' }
         }
     }

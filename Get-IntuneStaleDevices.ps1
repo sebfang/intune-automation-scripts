@@ -70,11 +70,13 @@ function Get-ShortHash {
 $connectedHere = $false
 
 try {
-    # 1. Connect with least privilege (only if there is no suitable existing session)
+    # 1. Connect with least privilege
     $requiredScope = 'DeviceManagementManagedDevices.Read.All'
     $context = Get-MgContext
 
-    if (-not $context -or ($context.Scopes -and $context.Scopes -notcontains $requiredScope)) {
+    # Reconnect if there is no session, -TenantId was given (it may differ from the current one),
+    # or the current session lacks the required scope
+    if (-not $context -or $TenantId -or ($context.Scopes -and $context.Scopes -notcontains $requiredScope)) {
         $connectParams = @{ Scopes = $requiredScope; NoWelcome = $true }
         if ($TenantId) { $connectParams['TenantId'] = $TenantId }
 
@@ -141,7 +143,9 @@ try {
         New-Item -Path $outputFolder -ItemType Directory -Force | Out-Null
     }
 
-    $staleDevices | Export-Csv -Path $OutputPath -NoTypeInformation -Encoding UTF8
+    if ($staleDevices.Count -gt 0) {
+        $staleDevices | Export-Csv -Path $OutputPath -NoTypeInformation -Encoding UTF8
+    }
 
     Write-Host ''
     Write-Host '=== Intune stale device report ===' -ForegroundColor Cyan
@@ -150,7 +154,12 @@ try {
     Write-Host ("Devices returned : {0}" -f $devices.Count)
     Write-Host ("Stale devices    : {0}" -f $staleDevices.Count)
     Write-Host ("Anonymised       : {0}" -f [bool]$Anonymise)
-    Write-Host ("Report saved to  : {0}" -f (Resolve-Path -Path $OutputPath))
+    if ($staleDevices.Count -gt 0) {
+        Write-Host ("Report saved to  : {0}" -f (Resolve-Path -Path $OutputPath))
+    }
+    else {
+        Write-Host 'No stale devices found - no report file written.' -ForegroundColor Green
+    }
 
     if ($staleDevices.Count -gt 0) {
         Write-Host ''
@@ -161,7 +170,8 @@ try {
     }
 }
 catch {
-    Write-Error "Stale device report failed: $($_.Exception.Message)"
+    # Write-Host, not Write-Error: with ErrorActionPreference Stop, Write-Error would throw again here
+    Write-Host "Stale device report failed: $($_.Exception.Message)" -ForegroundColor Red
     exit 1
 }
 finally {

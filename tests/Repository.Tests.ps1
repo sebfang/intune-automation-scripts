@@ -114,6 +114,14 @@ Describe 'Endpoint Troubleshooting & Autopilot scripts' {
         $content | Should -Match '-AcceptEula'
     }
 
+    It 'Invoke-TssIntuneDiagnostics.ps1 passes TSS parameters by name (hashtable splatting)' {
+        $content = Get-Content -Path (Join-Path $repoRoot 'Invoke-TssIntuneDiagnostics.ps1') -Raw
+        # Array splatting would pass '-CollectLog' etc. to TSS.ps1 as positional strings
+        $content | Should -Not -Match "@\('-[A-Za-z]"
+        $content | Should -Match "AcceptEula'\]\s*=\s*\`$true"
+        $content | Should -Match 'function ConvertTo-TssParameter'
+    }
+
     It 'Test-IntuneNetworkEndpoints.ps1 is read-only' {
         $content = Get-Content -Path (Join-Path $repoRoot 'Test-IntuneNetworkEndpoints.ps1') -Raw
         $content | Should -Not -Match '(?i)Set-ItemProperty|New-NetFirewallRule|Set-NetFirewall|Remove-Item|netsh(\.exe)?\s+\S+\s+(set|add|delete|reset)'

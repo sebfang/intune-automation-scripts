@@ -98,7 +98,9 @@ try {
     $requiredScope = 'DeviceManagementManagedDevices.Read.All'
     $context = Get-MgContext
 
-    if (-not $context -or ($context.Scopes -and $context.Scopes -notcontains $requiredScope)) {
+    # Reconnect if there is no session, -TenantId was given (it may differ from the current one),
+    # or the current session lacks the required scope
+    if (-not $context -or $TenantId -or ($context.Scopes -and $context.Scopes -notcontains $requiredScope)) {
         $connectParams = @{ Scopes = $requiredScope; NoWelcome = $true }
         if ($TenantId) { $connectParams['TenantId'] = $TenantId }
 
@@ -176,7 +178,8 @@ try {
     }
 }
 catch {
-    Write-Error "Compliance report failed: $($_.Exception.Message)"
+    # Write-Host, not Write-Error: with ErrorActionPreference Stop, Write-Error would throw again here
+    Write-Host "Compliance report failed: $($_.Exception.Message)" -ForegroundColor Red
     exit 1
 }
 finally {

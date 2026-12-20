@@ -165,7 +165,7 @@ Wraps Microsoft's official [TroubleShootingScript toolset (TSS)](https://learn.m
 | `MDM` | `-CollectLog DND_SetupReport` | `DeviceEnrollment;DeviceProvisioning` | — |
 | `IntuneSync` | `-CollectLog DND_SetupReport` | `DeviceEnrollment` | Copies Intune Management Extension logs |
 
-Microsoft's documentation does not publish a dedicated Intune scenario for TSS, so the presets use the documented `-CollectLog DND_SetupReport` and get their Intune-specific detail from `MdmDiagnosticsTool.exe`. To see what your TSS version supports, run `-ListScenarios`; if Microsoft Support asks for a specific TSS command, pass it with `-TssArguments`.
+Microsoft's TSS documentation does not list a dedicated Intune scenario, so the presets use the documented `-CollectLog DND_SetupReport` and get their Intune-specific detail from `MdmDiagnosticsTool.exe`. To see what your TSS version supports, run `-ListScenarios`; if Microsoft Support asks for a specific TSS command, pass it with `-TssArguments` (for example `-TssArguments '-CollectLog','DND_SetupReport','-Mini'`). The wrapper converts these into named parameters before calling `TSS.ps1`.
 
 The wrapper follows the [TSS prerequisites and troubleshooting guidance](https://learn.microsoft.com/troubleshoot/windows-client/windows-tss/introduction-to-troubleshootingscript-toolset-tss):
 
@@ -383,12 +383,13 @@ Every push runs a [GitHub Actions workflow](.github/workflows/ci.yml) on a Linux
 Run them locally:
 
 ```powershell
-Install-Module PSScriptAnalyzer, Pester -Scope CurrentUser
+Install-Module PSScriptAnalyzer -Scope CurrentUser
+Install-Module Pester -MinimumVersion 5.5.0 -Scope CurrentUser -Force -SkipPublisherCheck   # newer than the built-in Pester 3.4
 Invoke-ScriptAnalyzer -Path . -Recurse -Settings .\PSScriptAnalyzerSettings.psd1
 Invoke-Pester -Path .\tests -Output Detailed
 ```
 
-Static checks confirm structure and safety, not behaviour: functional testing is done in a test tenant and on test devices.
+Static checks confirm structure and safety, not behaviour. Test each script in a test tenant and on test devices before using it elsewhere.
 
 ---
 
@@ -396,10 +397,10 @@ Static checks confirm structure and safety, not behaviour: functional testing is
 
 - Least-privilege, read-only Graph scope for reporting.
 - No tenant IDs, credentials, serial numbers or user names in the code.
-- Local changes are opt-in, filtered, backed up and support `-WhatIf`; the network test is read-only.
+- Every script that changes something supports `-WhatIf`; the enrolment clean-up and ConfigMgr removal are also opt-in, and registry changes are backed up first. The network test and the detection scripts are read-only.
 - Third-party tools (`IntuneWinAppUtil.exe`, `PsExec.exe`, TSS) are never redistributed; download them from Microsoft.
 - Errors are caught and reported with a non-zero exit code, so scripts can be used in automation.
-- `.gitignore` excludes generated CSV files, `.reg` backups and report folders.
+- `.gitignore` excludes generated CSV, `.reg` and `.log` files, `.exe` and `.intunewin` files, and report folders.
 
 ## Licence
 

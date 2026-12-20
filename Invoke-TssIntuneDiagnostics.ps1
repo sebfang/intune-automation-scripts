@@ -23,6 +23,15 @@
 
     The EULA is accepted non-interactively with TSS's own -AcceptEula switch.
 
+    Pre-flight checks follow Microsoft's TSS guidance:
+      - not running in the PowerShell ISE;
+      - PowerShell is in FullLanguage mode (constrained language mode blocks TSS);
+      - no MachinePolicy/UserPolicy execution policy blocks scripts (reported, never changed);
+      - execution policy set to RemoteSigned for this process only.
+    If TSS fails, '.\TSS.ps1 -Stop -noBasiclog -noXray' is run to stop any traces left running.
+
+    Reference: https://learn.microsoft.com/troubleshoot/windows-client/windows-tss/introduction-to-troubleshootingscript-toolset-tss
+
 .PARAMETER Scenario
     Autopilot, MDM or IntuneSync.
 
@@ -40,11 +49,30 @@
 .PARAMETER SkipTss
     Collect only the built-in Windows diagnostics (useful when TSS is not yet available).
 
+.PARAMETER ListScenarios
+    Show the scenario traces supported by your TSS version (TSS.ps1 -ListSupportedScenarioTrace)
+    and exit. Use this to find a scenario name to pass with -TssArguments.
+
+.PARAMETER UpdateTss
+    Update the TSS package first (TSS.ps1 -Update). TSS does not update itself automatically.
+
+.PARAMETER UnblockTss
+    Remove the 'downloaded from the internet' mark from the TSS scripts
+    (Get-ChildItem <TssPath>\*.ps* -Recurse | Unblock-File). Use only for a TSS.zip you
+    downloaded yourself from https://aka.ms/getTSS, if PowerShell shows a security warning.
+
+.PARAMETER RemoteRun
+    Pass TSS's -RemoteRun switch, for runs over PowerShell remoting or PsExec
+    (suppresses PSR, video recording and opening Explorer).
+
 .EXAMPLE
     .\Invoke-TssIntuneDiagnostics.ps1 -Scenario Autopilot
 
 .EXAMPLE
     .\Invoke-TssIntuneDiagnostics.ps1 -Scenario IntuneSync -TssPath D:\Tools\TSS -OutputRoot D:\Logs
+
+.EXAMPLE
+    .\Invoke-TssIntuneDiagnostics.ps1 -ListScenarios
 
 .NOTES
     Run from an elevated Windows PowerShell console, not the PowerShell ISE (TSS does not support ISE).
@@ -54,19 +82,32 @@
 
 #Requires -RunAsAdministrator
 
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = 'Collect')]
 param (
-    [Parameter(Mandatory)]
+    [Parameter(Mandatory, ParameterSetName = 'Collect')]
     [ValidateSet('Autopilot', 'MDM', 'IntuneSync')]
     [string]$Scenario,
 
+    [Parameter(Mandatory, ParameterSetName = 'List')]
+    [switch]$ListScenarios,
+
     [string]$TssPath = 'C:\TSS',
 
+    [Parameter(ParameterSetName = 'Collect')]
     [string]$OutputRoot = 'C:\MS_DATA\IntuneDiagnostics',
 
+    [Parameter(ParameterSetName = 'Collect')]
     [string[]]$TssArguments,
 
-    [switch]$SkipTss
+    [Parameter(ParameterSetName = 'Collect')]
+    [switch]$SkipTss,
+
+    [switch]$UpdateTss,
+
+    [switch]$UnblockTss,
+
+    [Parameter(ParameterSetName = 'Collect')]
+    [switch]$RemoteRun
 )
 
 Set-StrictMode -Version Latest
@@ -83,11 +124,85 @@ function Write-Step {
     Write-Host ('[{0}] {1}' -f (Get-Date -Format 'HH:mm:ss'), $Message) -ForegroundColor $Colour
 }
 
+function Show-TssMissingHelp {
+    param ([string]$Folder)
+    Write-Host ''
+    Write-Host "TSS.ps1 was not found in '$Folder'." -ForegroundColor Yellow
+    Write-Host 'To install the official Microsoft TSS toolset:' -ForegroundColor Yellow
+    Write-Host '  1. Download TSS.zip from https://aka.ms/getTSS'
+    Write-Host "  2. Extract it to $Folder (so that $Folder\TSS.ps1 exists)."
+    Write-Host '  3. Re-run this script, or use -TssPath to point to another folder.'
+    Write-Host '  Documentation: https://learn.microsoft.com/troubleshoot/windows-client/windows-tss/introduction-to-troubleshootingscript-toolset-tss'
+    Write-Host ''
+}
+
+function Test-TssPrerequisites {
+    # Returns $true if TSS can run in this session; reports problems without changing policy
+    if ($Host.Name -eq 'Windows PowerShell ISE Host') {
+        throw 'TSS is not supported in the PowerShell ISE. Run this script from an elevated PowerShell console.'
+    }
+    if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
+        Write-Step "PowerShell is in $($ExecutionContext.SessionState.LanguageMode) mode. TSS needs FullLanguage; ask your administrator for a temporary exemption." 'Red'
+        return $false
+    }
+    $blocking = Get-ExecutionPolicy -List | Where-Object {
+        $_.Scope -in 'MachinePolicy', 'UserPolicy' -and "$($_.ExecutionPolicy)" -eq 'Restricted'
+    }
+    if ($blocking) {
+        Write-Step ("Execution policy is set to Restricted by Group Policy ({0}). TSS cannot run until an administrator allows RemoteSigned. This script does not change Group Policy settings." -f (($blocking.Scope) -join ', ')) 'Red'
+        return $false
+    }
+    # Process scope only: does not change the machine's execution policy
+    Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned -Force
+    return $true
+}
+
+function Invoke-Tss {
+    param ([string]$Folder, [string[]]$Arguments)
+    Push-Location -Path $Folder
+    try {
+        & (Join-Path -Path $Folder -ChildPath 'TSS.ps1') @Arguments
+    }
+    finally {
+        Pop-Location
+    }
+}
+
 $results = [ordered]@{ TSS = 'Not run'; MDMDiag = 'Not run'; IME = 'Not applicable' }
 
 try {
-    if ($Host.Name -eq 'Windows PowerShell ISE Host') {
-        throw 'TSS is not supported in the PowerShell ISE. Run this script from an elevated PowerShell console.'
+    $tssScript = Join-Path -Path $TssPath -ChildPath 'TSS.ps1'
+    $tssReady  = $false
+
+    if (-not $SkipTss) {
+        if (-not (Test-Path -Path $tssScript)) {
+            Show-TssMissingHelp -Folder $TssPath
+            $results.TSS = 'Not run - TSS.ps1 not found'
+        }
+        else {
+            if ($UnblockTss) {
+                Write-Step "Unblocking TSS scripts in $TssPath"
+                Get-ChildItem -Path (Join-Path -Path $TssPath -ChildPath '*.ps*') -Recurse | Unblock-File -Confirm:$false
+            }
+            $tssReady = Test-TssPrerequisites
+            if (-not $tssReady) { $results.TSS = 'Not run - prerequisites not met (see messages above)' }
+            elseif ($UpdateTss) {
+                Write-Step 'Updating the TSS package (TSS.ps1 -Update)...'
+                try { Invoke-Tss -Folder $TssPath -Arguments @('-Update') }
+                catch { Write-Step "TSS update failed; continuing with the installed version: $($_.Exception.Message)" 'Yellow' }
+            }
+        }
+    }
+
+    # List mode: show supported scenario traces and exit
+    if ($ListScenarios) {
+        if ($tssReady) {
+            Write-Step 'Scenario traces supported by this TSS version:'
+            Invoke-Tss -Folder $TssPath -Arguments @('-ListSupportedScenarioTrace')
+            Write-Host ''
+            Write-Host "For component traces run: .\TSS.ps1 -ListSupportedTrace   |   For keyword help: .\TSS.ps1 -Help <keyword>" -ForegroundColor Gray
+        }
+        return
     }
 
     $preset    = $presets[$Scenario]
@@ -99,44 +214,28 @@ try {
     if ($SkipTss) {
         $results.TSS = 'Skipped (-SkipTss)'
     }
-    else {
-        $tssScript = Join-Path -Path $TssPath -ChildPath 'TSS.ps1'
-        if (-not (Test-Path -Path $tssScript)) {
-            Write-Host ''
-            Write-Host "TSS.ps1 was not found in '$TssPath'." -ForegroundColor Yellow
-            Write-Host 'To install the official Microsoft TSS toolset:' -ForegroundColor Yellow
-            Write-Host '  1. Download TSS.zip from https://aka.ms/getTSS'
-            Write-Host "  2. Extract it to $TssPath (so that $tssScript exists)."
-            Write-Host '  3. Re-run this script, or use -TssPath to point to another folder.'
-            Write-Host '  Documentation: https://learn.microsoft.com/troubleshoot/windows-client/windows-tss/introduction-to-troubleshootingscript-toolset-tss'
-            Write-Host ''
-            $results.TSS = 'Not run - TSS.ps1 not found'
+    elseif ($tssReady) {
+        $tssOut  = Join-Path -Path $runFolder -ChildPath 'TSS'
+        New-Item -Path $tssOut -ItemType Directory -Force | Out-Null
+
+        $tssArgs = if ($TssArguments) { $TssArguments } else { $preset.TssArgs }
+        $tssArgs = @($tssArgs) + @('-AcceptEula', '-LogFolderPath', $tssOut)
+        if ($RemoteRun) { $tssArgs += '-RemoteRun' }
+
+        Write-Step ("Running TSS: .\TSS.ps1 {0}" -f ($tssArgs -join ' '))
+        Write-Step 'This can take several minutes. Do not close the window.' 'Gray'
+
+        try {
+            Invoke-Tss -Folder $TssPath -Arguments $tssArgs
+            $results.TSS = "Completed - $tssOut"
         }
-        else {
-            $tssOut  = Join-Path -Path $runFolder -ChildPath 'TSS'
-            New-Item -Path $tssOut -ItemType Directory -Force | Out-Null
-
-            $tssArgs = if ($TssArguments) { $TssArguments } else { $preset.TssArgs }
-            $tssArgs = @($tssArgs) + @('-AcceptEula', '-LogFolderPath', $tssOut)
-
-            Write-Step ("Running TSS: .\TSS.ps1 {0}" -f ($tssArgs -join ' '))
-            Write-Step 'This can take several minutes. Do not close the window.' 'Gray'
-
-            # Process-scoped only: does not change the machine's execution policy
-            Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned -Force
-
-            Push-Location -Path $TssPath
-            try {
-                & $tssScript @tssArgs
-                $results.TSS = "Completed - $tssOut"
-            }
-            catch {
-                $results.TSS = "Failed - $($_.Exception.Message)"
-                Write-Step "TSS reported an error: $($_.Exception.Message)" 'Red'
-            }
-            finally {
-                Pop-Location
-            }
+        catch {
+            $results.TSS = "Failed - $($_.Exception.Message)"
+            Write-Step "TSS reported an error: $($_.Exception.Message)" 'Red'
+            # Microsoft's documented clean-up after an unexpected TSS error
+            Write-Step 'Stopping any traces left running (TSS.ps1 -Stop -noBasiclog -noXray)...' 'Yellow'
+            try { Invoke-Tss -Folder $TssPath -Arguments @('-Stop', '-noBasiclog', '-noXray') }
+            catch { Write-Step "Clean-up also failed: $($_.Exception.Message). Close this window and open a new elevated PowerShell window." 'Red' }
         }
     }
 

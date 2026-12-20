@@ -151,15 +151,30 @@ Wraps Microsoft's official [TroubleShootingScript toolset (TSS)](https://learn.m
 | `MDM` | `-CollectLog DND_SetupReport` | `DeviceEnrollment;DeviceProvisioning` | — |
 | `IntuneSync` | `-CollectLog DND_SetupReport` | `DeviceEnrollment` | Copies Intune Management Extension logs |
 
-- The TSS EULA is accepted with TSS's own `-AcceptEula` switch, and output is redirected with `-LogFolderPath`.
-- The execution policy is set to `RemoteSigned` for the current process only.
-- If Microsoft Support asks for a different TSS command, pass it with `-TssArguments`.
+Microsoft's documentation does not publish a dedicated Intune scenario for TSS, so the presets use the documented `-CollectLog DND_SetupReport` and get their Intune-specific detail from `MdmDiagnosticsTool.exe`. To see what your TSS version supports, run `-ListScenarios`; if Microsoft Support asks for a specific TSS command, pass it with `-TssArguments`.
+
+The wrapper follows the [TSS prerequisites and troubleshooting guidance](https://learn.microsoft.com/troubleshoot/windows-client/windows-tss/introduction-to-troubleshootingscript-toolset-tss):
+
+| Guidance | How the script applies it |
+|---|---|
+| Run elevated, not in the PowerShell ISE | `#Requires -RunAsAdministrator`; stops with a clear message if run in the ISE. |
+| Accept the EULA | TSS's own `-AcceptEula` switch, so no interactive prompt. |
+| Execution policy `RemoteSigned` at process level | `Set-ExecutionPolicy -Scope Process RemoteSigned -Force`; the machine policy is not changed. |
+| Scripts blocked by Group Policy or constrained language mode | Detected and reported. The script **never** changes Group Policy settings; ask your administrator for an exemption. |
+| Security warning for downloaded scripts | Optional `-UnblockTss` runs `Unblock-File` on the TSS folder. Use only for a package you downloaded yourself from https://aka.ms/getTSS. |
+| Clean-up after an unexpected error | Runs `.\TSS.ps1 -Stop -noBasiclog -noXray` automatically. |
+| TSS does not update itself | Optional `-UpdateTss` runs `.\TSS.ps1 -Update` first. |
+| Remote execution (PsExec, PowerShell remoting) | Optional `-RemoteRun` passes TSS's `-RemoteRun` switch. |
+| Default output in `C:\MS_DATA` | Output goes to a timestamped folder under `C:\MS_DATA\IntuneDiagnostics` via `-LogFolderPath`. |
 
 ```powershell
 .\Invoke-TssIntuneDiagnostics.ps1 -Scenario Autopilot
-.\Invoke-TssIntuneDiagnostics.ps1 -Scenario IntuneSync -TssPath D:\Tools\TSS -OutputRoot D:\Logs
+.\Invoke-TssIntuneDiagnostics.ps1 -Scenario IntuneSync -TssPath D:\Tools\TSS -OutputRoot D:\Logs -UpdateTss
 .\Invoke-TssIntuneDiagnostics.ps1 -Scenario MDM -SkipTss   # built-in tools only
+.\Invoke-TssIntuneDiagnostics.ps1 -ListScenarios           # scenario traces your TSS version supports
 ```
+
+TSS is licensed by Microsoft for internal troubleshooting use, so this repository does **not** include or redistribute it. Download it directly from Microsoft.
 
 Output: `C:\MS_DATA\IntuneDiagnostics\<Scenario>_<ComputerName>_<timestamp>\` with `TSS\`, `MDMDiag\` and (for `IntuneSync`) `IME\` subfolders.
 

@@ -234,6 +234,59 @@ Describe 'Intune Remediations: detection is read-only' {
     }
 }
 
+Describe 'Custom Compliance: <Name>' -ForEach @(
+    @{ Name = 'defender-antivirus-health' }
+) {
+    BeforeAll {
+        $folder    = Join-Path -Path (Join-Path -Path $repoRoot -ChildPath 'custom-compliance') -ChildPath $Name
+        $scriptAst = Get-ScriptAst -Path (Join-Path -Path $folder -ChildPath 'discovery.ps1')
+        $script    = Get-Content -Path (Join-Path -Path $folder -ChildPath 'discovery.ps1') -Raw
+        $rules     = (Get-Content -Path (Join-Path -Path $folder -ChildPath 'rules.json') -Raw | ConvertFrom-Json).Rules
+    }
+
+    It 'has discovery.ps1, rules.json and README.md' {
+        foreach ($file in 'discovery.ps1', 'rules.json', 'README.md') {
+            Join-Path -Path $folder -ChildPath $file | Should -Exist
+        }
+    }
+
+    It 'discovery.ps1 parses and ends by returning compressed JSON' {
+        $scriptAst.Errors.Count | Should -Be 0
+        ($script.Trim() -split "`n")[-1].Trim() | Should -Match '^return \$\w+ \| ConvertTo-Json -Compress$'
+        $script | Should -Not -Match 'Write-Host|Write-Output'
+    }
+
+    It 'rules.json has at least one rule with all required fields' {
+        $rules.Count | Should -BeGreaterThan 0
+        foreach ($rule in $rules) {
+            foreach ($field in 'SettingName', 'Operator', 'DataType', 'Operand', 'MoreInfoUrl', 'RemediationStrings') {
+                $rule.PSObject.Properties.Name | Should -Contain $field
+            }
+        }
+    }
+
+    It 'rules.json uses only supported operators and data types, with an en_US string' {
+        foreach ($rule in $rules) {
+            $rule.Operator | Should -BeIn @('IsEquals', 'NotEquals', 'GreaterThan', 'GreaterEquals', 'LessThan', 'LessEquals')
+            $rule.DataType | Should -BeIn @('Boolean', 'Int64', 'Double', 'String', 'DateTime', 'Version')
+            $rule.RemediationStrings.Language | Should -Contain 'en_US'
+        }
+    }
+
+    It 'every SettingName in rules.json is discovered by discovery.ps1' {
+        foreach ($rule in $rules) {
+            $script | Should -Match ([regex]::Escape($rule.SettingName))
+        }
+    }
+
+    It 'MoreInfoUrl is HTTPS and contains no tenant-specific value' {
+        foreach ($rule in $rules) {
+            $rule.MoreInfoUrl | Should -Match '^https://'
+            $rule.MoreInfoUrl | Should -Not -Match '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-'
+        }
+    }
+}
+
 Describe 'Repository hygiene' {
     It 'includes a LICENSE file' {
         Join-Path $repoRoot 'LICENSE' | Should -Exist

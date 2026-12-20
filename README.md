@@ -20,6 +20,8 @@ PowerShell scripts for Microsoft Intune administration and Windows endpoint trou
 | Endpoint & Autopilot | `Get-AutopilotHardwareHash.ps1` | Local device | No (writes a CSV) |
 | Endpoint & Autopilot | `Test-IntuneNetworkEndpoints.ps1` | Local device → Microsoft endpoints | No (read-only network tests) |
 
+📘 **Reference:** [Microsoft Graph API quick reference for Intune & Autopilot](docs/Graph-API-Cheatsheet.md): common endpoints, least-privilege scopes, filtering, pagination and throttling.
+
 ---
 
 ## 1. Cloud Reporting (Microsoft Graph)

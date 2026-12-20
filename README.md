@@ -18,6 +18,7 @@ PowerShell scripts for Microsoft Intune administration and Windows endpoint trou
 | Endpoint & Autopilot | `Reset-IntuneEnrollmentGuid.ps1` | Local registry | **Yes**, only with a filter and after a backup (`-WhatIf` supported) |
 | Endpoint & Autopilot | `Invoke-TssIntuneDiagnostics.ps1` | Local device | No (collects logs) |
 | Endpoint & Autopilot | `Get-AutopilotHardwareHash.ps1` | Local device | No (writes a CSV) |
+| Endpoint & Autopilot | `Test-IntuneNetworkEndpoints.ps1` | Local device → Microsoft endpoints | No (read-only network tests) |
 
 ---
 
@@ -103,13 +104,14 @@ If you are already connected with `Connect-MgGraph` and the required scope, the 
 
 ## 2. Endpoint Troubleshooting & Autopilot (Local)
 
-These scripts run **on the Windows device**, in an elevated PowerShell console (`#Requires -RunAsAdministrator`). They do not connect to Microsoft Graph and need no cloud permissions.
+These scripts run **on the Windows device**. They do not connect to Microsoft Graph and need no cloud permissions. All except `Test-IntuneNetworkEndpoints.ps1` require an elevated console (`#Requires -RunAsAdministrator`).
 
 | Script | Problem it addresses |
 |---|---|
 | `Reset-IntuneEnrollmentGuid.ps1` | A device cannot re-enrol because an orphaned MDM enrolment entry is left in the registry. |
 | `Invoke-TssIntuneDiagnostics.ps1` | Collecting a complete, consistent set of Intune, MDM and Autopilot logs takes time and is often done inconsistently. |
 | `Get-AutopilotHardwareHash.ps1` | An existing device needs to be registered in Windows Autopilot manually, using a correctly formatted CSV. |
+| `Test-IntuneNetworkEndpoints.ps1` | Enrolment, sync or Autopilot fails and you need a quick answer to "is the network blocking Intune?" |
 
 ### `Reset-IntuneEnrollmentGuid.ps1`
 
@@ -199,13 +201,58 @@ Reads `DeviceHardwareData` from `MDM_DevDetail_Ext01` (namespace `root/cimv2/mdm
 
 The file is written as UTF-8 without a byte-order mark or quotation marks, to avoid common import errors. `-Append` adds devices to one file and skips duplicate serial numbers. Import the CSV in the Intune admin centre under **Windows Autopilot > Devices > Import**, then delete it, because it identifies the hardware.
 
+### `Test-IntuneNetworkEndpoints.ps1`
+
+A lightweight, read-only connectivity check based on Microsoft's [Network endpoints for Microsoft Intune](https://learn.microsoft.com/intune/fundamentals/endpoints). It does not need administrator rights and changes no system, proxy or firewall settings.
+
+| Check | What it does |
+|---|---|
+| DNS | Resolves each hostname. |
+| TCP | Opens an outbound connection on each documented port (443, and 80 where listed). |
+| UDP 123 | Sends one SNTP request to `time.windows.com` (Autopilot time sync) and waits for a reply. |
+| TLS | For endpoints where SSL inspection is unsupported, completes a TLS handshake and reports the certificate issuer. An unexpected issuer is marked **Review** (possible SSL inspection). |
+| Proxy | Displays `netsh winhttp show proxy`. |
+
+Endpoints tested (the reference column in the output gives the row ID from Microsoft's article):
+
+| Category | Endpoints |
+|---|---|
+| Intune core | `manage.microsoft.com`, `EnterpriseEnrollment.manage.microsoft.com`, `graph.microsoft.com`, `go.microsoft.com` |
+| Entra ID | `login.microsoftonline.com`, `device.login.microsoftonline.com`, `login.live.com` |
+| Device registration | `enterpriseregistration.windows.net`, `certauth.enterpriseregistration.windows.net` |
+| WNS | `sin.notify.windows.com`, `sinwns1011421.wns.windows.com` |
+| Delivery Optimisation | `dl.delivery.mp.microsoft.com`, `tsfe.trafficshaping.dsp.mp.microsoft.com` |
+| Autopilot | `time.windows.com` (UDP 123), `adl.windows.com`, `clientconfig.passport.net`, TPM vendor endpoints (`ekop.intel.com`, `ekcert.spserv.microsoft.com`, `ftpm.amd.com`) |
+| `-Region` only | IME endpoints for scripts and Win32 apps (`imeswda/b/c-afd-primary/secondary/hotfix.manage.microsoft.com`) and the region's Microsoft Azure Attestation (MAA) endpoints |
+
+Find your region in the Intune admin centre under **Tenant administration > Tenant details > Tenant location**.
+
+```powershell
+.\Test-IntuneNetworkEndpoints.ps1
+.\Test-IntuneNetworkEndpoints.ps1 -Region Europe -ExportCsv .\IntuneNetworkTest.csv
+```
+
+Results are **Pass**, **Fail**, **Review** or **Skipped** (when DNS fails). The script exits with code `2` if any test fails, so it can be used in automation.
+
+> ⚠️ **SSL inspection:** Microsoft does not support SSL traffic inspection for `*.manage.microsoft.com`, `*.dm.microsoft.com`, or the Microsoft Azure Attestation (MAA) and Device Health Attestation (DHA) endpoints. Inspection there can break enrolment, check-in and compliance (for example, Windows 11 devices with device health compliance settings can become non-compliant).
+
+**Limitations:** wildcard entries such as `*.manage.microsoft.com` cannot be tested directly; TCP tests connect directly, so they can fail on networks where all traffic must use a proxy; and results in a user session can differ from SYSTEM context, which enrolment and the Intune Management Extension use.
+
+#### When to use Microsoft's official tools instead
+
+| Tool | Use it when |
+|---|---|
+| [`Test-IntuneAFDConnectivity.ps1`](https://learn.microsoft.com/intune/fundamentals/endpoints#azure-front-door-connectivity-diagnostics-tool) (Microsoft) | You need to validate connectivity to the **Azure Front Door IP ranges** that Intune uses, for example when the firewall is IP-based. It also supports government clouds. |
+| [`TestDeviceRegConnectivity`](https://learn.microsoft.com/samples/azure-samples/testdeviceregconnectivity/testdeviceregconnectivity/) (Microsoft sample) | **Microsoft Entra hybrid join** or device registration is failing and you need to test `login.microsoftonline.com`, `device.login.microsoftonline.com` and `enterpriseregistration.windows.net` in **SYSTEM context**, without PsExec. |
+| This script | You want a quick, broad first check across Intune, Entra ID, WNS, Delivery Optimisation, Autopilot and your region's IME/MAA endpoints, with proxy and SSL inspection hints, in one table. |
+
 ---
 
 ## Security and good practice
 
 - Least-privilege, read-only Graph scope for reporting.
 - No tenant IDs, credentials, serial numbers or user names in the code.
-- Local changes are opt-in, filtered, backed up and support `-WhatIf`.
+- Local changes are opt-in, filtered, backed up and support `-WhatIf`; the network test is read-only.
 - Errors are caught and reported with a non-zero exit code, so scripts can be used in automation.
 - `.gitignore` excludes generated CSV files, `.reg` backups and report folders.
 

@@ -153,6 +153,46 @@ Describe 'Packaging & SYSTEM context helpers' {
     }
 }
 
+Describe 'Remove-ConfigMgrClient.ps1' {
+    BeforeAll {
+        $path    = Join-Path -Path $repoRoot -ChildPath 'Remove-ConfigMgrClient.ps1'
+        $parsed  = Get-ScriptAst -Path $path
+        $content = Get-Content -Path $path -Raw
+    }
+
+    It 'requires administrator rights' {
+        $parsed.Ast.ScriptRequirements.IsElevationRequired | Should -BeTrue
+    }
+
+    It 'supports -WhatIf with high confirm impact' {
+        Get-CmdletBindingArgument -Ast $parsed.Ast -Name 'SupportsShouldProcess' | Should -Not -BeNullOrEmpty
+        (Get-CmdletBindingArgument -Ast $parsed.Ast -Name 'ConfirmImpact').Argument.Value | Should -Be 'High'
+    }
+
+    It 'only uninstalls behind the -Uninstall switch and ShouldProcess' {
+        $parsed.Ast.ParamBlock.Parameters.Name.VariablePath.UserPath | Should -Contain 'Uninstall'
+        $content.IndexOf('if (-not $Uninstall)') | Should -BeGreaterThan 0
+        $content.IndexOf('if (-not $Uninstall)') | Should -BeLessThan $content.IndexOf("-ArgumentList '/uninstall'")
+        $content.IndexOf('ShouldProcess($env:COMPUTERNAME') | Should -BeLessThan $content.IndexOf("-ArgumentList '/uninstall'")
+    }
+
+    It 'checks for an Intune MDM enrolment before uninstalling' {
+        $content | Should -Match ([regex]::Escape("'MS DM Server'"))
+        $content | Should -Match 'SkipEnrollmentCheck'
+    }
+
+    It 'detects CcmExec, ccmsetup.exe and root\ccm metadata and points to ccmsetup.log' {
+        $content | Should -Match "'CcmExec'"
+        $content | Should -Match ([regex]::Escape('ccmsetup\ccmsetup.exe'))
+        $content | Should -Match ([regex]::Escape("'root\ccm'"))
+        $content | Should -Match ([regex]::Escape('ccmsetup\Logs\ccmsetup.log'))
+    }
+
+    It 'contains no hardcoded site codes or server names' {
+        $content | Should -Not -Match '(?i)/mp:|SMSSITECODE=|SMSMP='
+    }
+}
+
 Describe 'Intune Remediations: <Name>' -ForEach @(
     @{ Name = 'Detect-ImeServiceHealth.ps1' }
     @{ Name = 'Remediate-ImeServiceHealth.ps1' }

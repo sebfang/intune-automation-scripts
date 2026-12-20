@@ -1,30 +1,39 @@
 # Intune Automation Scripts
 
-Read-only PowerShell scripts that use the Microsoft Graph PowerShell SDK to produce Microsoft Intune reports for device hygiene and compliance evidence.
+PowerShell scripts for Microsoft Intune administration and Windows endpoint troubleshooting, in two groups:
 
-> **Scope note:** These are personal learning and portfolio scripts, built and run in a test tenant. They are not taken from any employer's environment, and no customer data is included in this repository.
+1. **Cloud Reporting (Microsoft Graph):** read-only tenant reports for device hygiene and compliance evidence.
+2. **Endpoint Troubleshooting & Autopilot (Local):** scripts run on a Windows device to diagnose enrolment problems and prepare Autopilot registration.
+
+> **Scope note:** These are personal learning and portfolio scripts, built for use in a test tenant and on test devices. They are not taken from any employer's environment, and the repository contains no customer data, tenant IDs, serial numbers or user names.
 
 ---
 
-## The problem these scripts address
+## Contents
 
-In most Intune estates, two routine questions take longer to answer than they should:
+| Section | Script | Runs against | Changes anything? |
+|---|---|---|---|
+| Cloud Reporting | `Get-IntuneStaleDevices.ps1` | Microsoft Graph | No (read-only) |
+| Cloud Reporting | `Export-IntuneComplianceReport.ps1` | Microsoft Graph | No (read-only) |
+| Endpoint & Autopilot | `Reset-IntuneEnrollmentGuid.ps1` | Local registry | **Yes**, only with a filter and after a backup (`-WhatIf` supported) |
+| Endpoint & Autopilot | `Invoke-TssIntuneDiagnostics.ps1` | Local device | No (collects logs) |
+| Endpoint & Autopilot | `Get-AutopilotHardwareHash.ps1` | Local device | No (writes a CSV) |
 
-1. **Which devices have stopped checking in?** Stale devices distort compliance figures, keep licences assigned and may be lost, retired or no longer receiving policy and security updates.
-2. **What is our compliance position right now?** Security and audit teams often need a dated, repeatable summary of compliant and non-compliant devices by platform, rather than a screenshot of the admin centre.
+---
 
-These scripts answer both questions in a few seconds, in a consistent CSV format that can be attached to a ticket, a change record or an audit request.
+## 1. Cloud Reporting (Microsoft Graph)
+
+### The problem these scripts address
+
+- **Which devices have stopped checking in?** Stale devices distort compliance figures, keep licences assigned and may be lost or no longer receiving policy and security updates.
+- **What is our compliance position right now?** Security and audit teams often need a dated, repeatable summary by platform rather than a screenshot of the admin centre.
 
 | Script | Purpose |
 |---|---|
 | `Get-IntuneStaleDevices.ps1` | Lists managed devices that have not synchronised within a configurable number of days (default: 30), or have never synchronised. |
 | `Export-IntuneComplianceReport.ps1` | Summarises compliance state (Compliant / Noncompliant / In grace period / Other) by operating system, with an optional per-device detail file. |
 
-Both scripts are **read-only**. They do not retire, wipe, delete or modify any device or policy.
-
----
-
-## Prerequisites
+### Prerequisites
 
 - Windows PowerShell 5.1 or PowerShell 7.x
 - Microsoft Graph PowerShell SDK modules:
@@ -34,102 +43,156 @@ Install-Module Microsoft.Graph.Authentication -Scope CurrentUser
 Install-Module Microsoft.Graph.DeviceManagement -Scope CurrentUser
 ```
 
-- An account with permission to read Intune managed devices (for example, the **Intune Read Only Operator** or **Intune Administrator** role).
+- An account with permission to read Intune managed devices (for example, the **Intune Read Only Operator** role).
 
----
-
-## Permissions (least privilege)
+### Permissions (least privilege)
 
 | Permission | Type | Why it is needed |
 |---|---|---|
-| `DeviceManagementManagedDevices.Read.All` | Delegated (interactive) or Application (unattended) | Read Intune managed device properties such as last sync time, OS and compliance state. |
+| `DeviceManagementManagedDevices.Read.All` | Delegated (interactive) or Application (unattended) | Read managed device properties such as last sync time, OS and compliance state. |
 
-No write permissions are requested. Scopes such as `DeviceManagementManagedDevices.ReadWrite.All` or `Directory.Read.All` are deliberately **not** used.
+No write permissions are requested. The tenant is supplied at run time with `-TenantId`, or chosen at the sign-in prompt. For unattended use, authenticate with a certificate or managed identity, never a client secret stored in a script.
 
-**No tenant IDs, client IDs, secrets or certificates are stored in this repository.** The tenant is supplied at run time with `-TenantId`, or chosen at the interactive sign-in prompt.
-
-For unattended use (for example, a scheduled Azure Automation runbook), register an app with the *application* permission above and authenticate with a certificate or managed identity — never a client secret stored in the script.
-
----
-
-## Usage
-
-### Stale devices
+### Usage
 
 ```powershell
-# Default: devices with no sync for 30+ days, CSV saved to the current folder
+# Devices with no sync for 30+ days
 .\Get-IntuneStaleDevices.ps1
 
-# 60-day threshold, specific tenant, custom path, anonymised output
+# 60-day threshold, chosen tenant, anonymised output
 .\Get-IntuneStaleDevices.ps1 -DaysInactive 60 -TenantId "contoso.onmicrosoft.com" `
-    -OutputPath .\reports\stale-60d.csv -Anonymise -Verbose
-```
+    -OutputPath .\reports\stale-60d.csv -Anonymise
 
-### Compliance summary
-
-```powershell
-# Summary CSV plus console summary
-.\Export-IntuneComplianceReport.ps1
-
-# Summary plus anonymised per-device detail, saved to .\reports
+# Compliance summary plus anonymised per-device detail
 .\Export-IntuneComplianceReport.ps1 -OutputFolder .\reports -IncludeDeviceDetail -Anonymise
 ```
 
-If you are already connected with `Connect-MgGraph` and the required scope, the scripts reuse that session and leave it open. Otherwise they connect, run and disconnect.
+If you are already connected with `Connect-MgGraph` and the required scope, the scripts reuse that session. Otherwise they connect, run and disconnect.
+
+### Output fields
+
+**`IntuneStaleDevices_<timestamp>.csv`**
+
+| Field | Description |
+|---|---|
+| `DeviceId` | Intune managed device ID (hashed with `-Anonymise`). |
+| `DeviceName` | Device name (hashed with `-Anonymise`). |
+| `UserPrincipalName` | Primary user (hashed with `-Anonymise`). |
+| `SerialNumber` | Hardware serial number (hashed with `-Anonymise`). |
+| `OperatingSystem` / `OSVersion` | Platform and version. |
+| `ComplianceState` | Last reported compliance state. |
+| `ManagementAgent` | Management channel, e.g. `mdm`. |
+| `LastSyncDateTimeUtc` | Last check-in (ISO 8601, UTC), or `Never`. |
+| `DaysSinceLastSync` | Whole days since last check-in. |
+| `EnrolledDateTimeUtc` | Enrolment date (ISO 8601, UTC). |
+
+**`IntuneComplianceSummary_<timestamp>.csv`**
+
+| Field | Description |
+|---|---|
+| `ReportGeneratedUtc` | When the report was produced (UTC), useful as audit evidence. |
+| `OperatingSystem` | Platform, or `All devices` for the total row. |
+| `TotalDevices` | Managed devices on that platform. |
+| `Compliant` / `Noncompliant` / `InGracePeriod` | Devices in each state. |
+| `Other` | `unknown`, `error`, `conflict` or `configManager`. |
+| `CompliantPercent` | Compliant devices as a percentage of the total. |
+
+`-Anonymise` replaces identifying values with the first 12 characters of a SHA-256 hash. The same input always produces the same hash, so rows can be correlated without revealing names. Strictly, this is **pseudonymisation**: treat the output as internal data.
 
 ---
 
-## Output fields
+## 2. Endpoint Troubleshooting & Autopilot (Local)
 
-### `IntuneStaleDevices_<timestamp>.csv`
+These scripts run **on the Windows device**, in an elevated PowerShell console (`#Requires -RunAsAdministrator`). They do not connect to Microsoft Graph and need no cloud permissions.
 
-| Field | Description |
+| Script | Problem it addresses |
 |---|---|
-| `DeviceId` | Intune managed device ID (hashed when `-Anonymise` is used). |
-| `DeviceName` | Device name (hashed when `-Anonymise` is used). |
-| `UserPrincipalName` | Primary user (hashed when `-Anonymise` is used). |
-| `SerialNumber` | Hardware serial number (hashed when `-Anonymise` is used). |
-| `OperatingSystem` | Platform, e.g. Windows, iOS, Android, macOS. |
-| `OSVersion` | Operating system version. |
-| `ComplianceState` | Last reported compliance state. |
-| `ManagementAgent` | Management channel, e.g. `mdm`, `configurationManagerClientMdm`. |
-| `LastSyncDateTimeUtc` | Last successful check-in (ISO 8601, UTC), or `Never`. |
-| `DaysSinceLastSync` | Whole days since last check-in (blank if never synchronised). |
-| `EnrolledDateTimeUtc` | Enrolment date (ISO 8601, UTC). |
+| `Reset-IntuneEnrollmentGuid.ps1` | A device cannot re-enrol because an orphaned MDM enrolment entry is left in the registry. |
+| `Invoke-TssIntuneDiagnostics.ps1` | Collecting a complete, consistent set of Intune, MDM and Autopilot logs takes time and is often done inconsistently. |
+| `Get-AutopilotHardwareHash.ps1` | An existing device needs to be registered in Windows Autopilot manually, using a correctly formatted CSV. |
 
-### `IntuneComplianceSummary_<timestamp>.csv`
+### `Reset-IntuneEnrollmentGuid.ps1`
 
-| Field | Description |
+Inspects `HKLM:\SOFTWARE\Microsoft\Enrollments\{GUID}` entries and, only when filtered, removes stale ones.
+
+Safety design:
+
+- **Inspection by default:** with no filter, it only lists each GUID with its `ProviderID`, `UPN`, `EnrollmentType` and `EnrollmentState`.
+- **Filtered removal:** removes only entries matching `-ProviderId` and/or `-Upn` (both must match if both are given). It never deletes every GUID.
+- **Backup first:** each key is exported with `reg.exe export` to a `.reg` file before deletion. If the backup fails, that key is not deleted.
+- **`-WhatIf` and `-Confirm`:** `ConfirmImpact` is `High`, so you are prompted for each entry by default.
+- **Optional related keys:** `-IncludeRelatedKeys` also handles the GUID's subkeys under `Enrollments\Status`, `EnterpriseResourceManager\Tracked`, `PolicyManager` and `Provisioning\OMADM`.
+- It does **not** remove enrolment certificates or `EnterpriseMgmt` scheduled tasks; review those separately if required.
+
+```powershell
+# 1. List entries (no changes)
+.\Reset-IntuneEnrollmentGuid.ps1
+
+# 2. Preview what would be removed
+.\Reset-IntuneEnrollmentGuid.ps1 -ProviderId 'MS DM Server' -WhatIf
+
+# 3. Back up and remove matching entries and related keys
+.\Reset-IntuneEnrollmentGuid.ps1 -ProviderId 'MS DM Server' -Upn '<user UPN>' -IncludeRelatedKeys
+```
+
+Backups and a log are written to `%ProgramData%\IntuneEnrollmentBackup\<timestamp>\`. To restore a key: `reg.exe import "<backup file>.reg"`.
+
+> ⚠️ Removing the enrolment a healthy device is currently using breaks its Intune management. Use this only for stale or orphaned entries, and remove the old device record from Intune and Microsoft Entra ID where appropriate before re-enrolling.
+
+### `Invoke-TssIntuneDiagnostics.ps1`
+
+Wraps Microsoft's official [TroubleShootingScript toolset (TSS)](https://learn.microsoft.com/troubleshoot/windows-client/windows-tss/introduction-to-troubleshootingscript-toolset-tss) and the built-in `MdmDiagnosticsTool.exe`.
+
+**Setup:** download `TSS.zip` from **https://aka.ms/getTSS** and extract it to `C:\TSS` (or pass `-TssPath`). If `TSS.ps1` is missing, the script prints these instructions instead of failing silently, and still collects the built-in MDM diagnostics.
+
+| `-Scenario` | TSS | MDM Diagnostics Tool areas | Extra |
+|---|---|---|---|
+| `Autopilot` | `-CollectLog DND_SetupReport` | `DeviceEnrollment;DeviceProvisioning;Autopilot` | — |
+| `MDM` | `-CollectLog DND_SetupReport` | `DeviceEnrollment;DeviceProvisioning` | — |
+| `IntuneSync` | `-CollectLog DND_SetupReport` | `DeviceEnrollment` | Copies Intune Management Extension logs |
+
+- The TSS EULA is accepted with TSS's own `-AcceptEula` switch, and output is redirected with `-LogFolderPath`.
+- The execution policy is set to `RemoteSigned` for the current process only.
+- If Microsoft Support asks for a different TSS command, pass it with `-TssArguments`.
+
+```powershell
+.\Invoke-TssIntuneDiagnostics.ps1 -Scenario Autopilot
+.\Invoke-TssIntuneDiagnostics.ps1 -Scenario IntuneSync -TssPath D:\Tools\TSS -OutputRoot D:\Logs
+.\Invoke-TssIntuneDiagnostics.ps1 -Scenario MDM -SkipTss   # built-in tools only
+```
+
+Output: `C:\MS_DATA\IntuneDiagnostics\<Scenario>_<ComputerName>_<timestamp>\` with `TSS\`, `MDMDiag\` and (for `IntuneSync`) `IME\` subfolders.
+
+> 🔒 **Review and anonymise logs before sharing.** They can contain device names, user names, email addresses, IP addresses, tenant IDs and certificate details. Share them only through an approved channel, such as a Microsoft support secure workspace.
+
+### `Get-AutopilotHardwareHash.ps1`
+
+Reads `DeviceHardwareData` from `MDM_DevDetail_Ext01` (namespace `root/cimv2/mdm/dmmap`), plus the BIOS serial number and Windows Product ID, and writes an Intune-ready CSV.
+
+```powershell
+.\Get-AutopilotHardwareHash.ps1
+.\Get-AutopilotHardwareHash.ps1 -OutputPath D:\AutopilotHWID.csv -GroupTag 'Finance-Laptops'
+.\Get-AutopilotHardwareHash.ps1 -OutputPath \\server\share\batch01.csv -GroupTag 'Kiosk' -Append
+```
+
+| CSV column | Source |
 |---|---|
-| `ReportGeneratedUtc` | When the report was produced (UTC) — useful as audit evidence. |
-| `OperatingSystem` | Platform, or `All devices` for the total row. |
-| `TotalDevices` | Number of managed devices on that platform. |
-| `Compliant` | Devices in the `compliant` state. |
-| `Noncompliant` | Devices in the `noncompliant` state. |
-| `InGracePeriod` | Devices non-compliant but still within the policy's grace period. |
-| `Other` | `unknown`, `error`, `conflict` or `configManager` states. |
-| `CompliantPercent` | Compliant devices as a percentage of the total, to one decimal place. |
+| `Device Serial Number` | `Win32_BIOS.SerialNumber` |
+| `Windows Product ID` | `Win32_OperatingSystem.SerialNumber` (optional; left blank if unavailable) |
+| `Hardware Hash` | `MDM_DevDetail_Ext01.DeviceHardwareData` |
+| `Group Tag` | Only with `-GroupTag`; used by dynamic Autopilot device groups |
 
-The optional `IntuneComplianceDetail_<timestamp>.csv` contains `DeviceId`, `DeviceName`, `UserPrincipalName`, `OperatingSystem`, `OSVersion`, `ComplianceState` and `LastSyncDateTimeUtc`.
-
-### About anonymisation
-
-`-Anonymise` replaces identifying values with the first 12 characters of a SHA-256 hash. The same input always produces the same hash, so rows can still be correlated between reports without revealing names. Strictly speaking, this is **pseudonymisation** rather than full anonymisation: treat the output as internal data and do not commit real reports to a public repository.
+The file is written as UTF-8 without a byte-order mark or quotation marks, to avoid common import errors. `-Append` adds devices to one file and skips duplicate serial numbers. Import the CSV in the Intune admin centre under **Windows Autopilot > Devices > Import**, then delete it, because it identifies the hardware.
 
 ---
 
 ## Security and good practice
 
-- Read-only, least-privilege scope only.
-- No credentials or tenant identifiers in code.
-- Errors are caught and reported with a non-zero exit code, so the scripts can be used in automation.
-- Add `*.csv` to your `.gitignore` so that generated reports are never committed.
-
-## Possible extensions
-
-- Send the summary to a Teams channel or email via Graph.
-- Run on a schedule in Azure Automation with a managed identity.
-- Add a `-WhatIf`-protected companion script to retire stale devices after approval.
+- Least-privilege, read-only Graph scope for reporting.
+- No tenant IDs, credentials, serial numbers or user names in the code.
+- Local changes are opt-in, filtered, backed up and support `-WhatIf`.
+- Errors are caught and reported with a non-zero exit code, so scripts can be used in automation.
+- `.gitignore` excludes generated CSV files, `.reg` backups and report folders.
 
 ## Licence
 

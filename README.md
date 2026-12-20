@@ -2,10 +2,11 @@
 
 [![PowerShell checks](https://github.com/sebfang/intune-automation-scripts/actions/workflows/ci.yml/badge.svg)](https://github.com/sebfang/intune-automation-scripts/actions/workflows/ci.yml) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
-PowerShell scripts for Microsoft Intune administration and Windows endpoint troubleshooting, in two groups:
+PowerShell scripts for Microsoft Intune administration and Windows endpoint troubleshooting, in three groups:
 
 1. **Cloud Reporting (Microsoft Graph):** read-only tenant reports for device hygiene and compliance evidence.
 2. **Endpoint Troubleshooting & Autopilot (Local):** scripts run on a Windows device to diagnose enrolment problems and prepare Autopilot registration.
+3. **Win32 Packaging & SYSTEM Context Testing:** helpers for packaging Win32 apps and reproducing the Intune Management Extension's `SYSTEM` context.
 
 > **Scope note:** These are personal learning and portfolio scripts, built for use in a test tenant and on test devices. They are not taken from any employer's environment, and the repository contains no customer data, tenant IDs, serial numbers or user names.
 
@@ -21,6 +22,8 @@ PowerShell scripts for Microsoft Intune administration and Windows endpoint trou
 | Endpoint & Autopilot | `Invoke-TssIntuneDiagnostics.ps1` | Local device | No (collects logs) |
 | Endpoint & Autopilot | `Get-AutopilotHardwareHash.ps1` | Local device | No (writes a CSV) |
 | Endpoint & Autopilot | `Test-IntuneNetworkEndpoints.ps1` | Local device → Microsoft endpoints | No (read-only network tests) |
+| Packaging & SYSTEM | `New-IntuneWin32Package.ps1` | Local files | Creates a `.intunewin` file (`-WhatIf` supported) |
+| Packaging & SYSTEM | `Invoke-SystemContextTest.ps1` | Local device as `SYSTEM` | Runs what you specify as `SYSTEM` (`-WhatIf` supported) |
 
 📘 **Reference:** [Microsoft Graph API quick reference for Intune & Autopilot](docs/Graph-API-Cheatsheet.md): common endpoints, least-privilege scopes, filtering, pagination and throttling.
 
@@ -252,6 +255,58 @@ Results are **Pass**, **Fail**, **Review** or **Skipped** (when DNS fails). The 
 
 ---
 
+## 3. Win32 Packaging & SYSTEM Context Testing
+
+Neither third-party tool is included in this repository. Each script checks for the tool and prints the official download location if it is missing. `.gitignore` excludes `*.exe` and `*.intunewin`.
+
+### `New-IntuneWin32Package.ps1`
+
+A wrapper around Microsoft's [Win32 Content Prep Tool](https://github.com/microsoft/Microsoft-Win32-Content-Prep-Tool) (`IntuneWinAppUtil.exe`).
+
+- Validates `-SourceFolder`, `-SetupFile` (which must be inside the source folder), `-OutputFolder` and optional `-CatalogFolder`.
+- Runs the tool in quiet mode (`-q`) and will not overwrite an existing package unless `-Force` is used.
+- Confirms the `.intunewin` file was created and reports its size.
+- Supports `-WhatIf` and `-Confirm`. The default tool path is `C:\Tools\IntuneWinAppUtil\IntuneWinAppUtil.exe`; change it with `-ToolPath`.
+
+```powershell
+.\New-IntuneWin32Package.ps1 -SourceFolder C:\Packages\7-Zip -SetupFile 7z-x64.msi -OutputFolder C:\Packages\Output -WhatIf
+.\New-IntuneWin32Package.ps1 -SourceFolder C:\Packages\PSADT-7Zip -SetupFile Invoke-AppDeployToolkit.exe -OutputFolder C:\Packages\Output
+```
+
+**Using it with PSADT:** point `-SourceFolder` at the PSApp Deployment Toolkit folder and set `-SetupFile` to `Invoke-AppDeployToolkit.exe` (v4) or `Deploy-Application.exe` (v3). In Intune, a typical install command is `Invoke-AppDeployToolkit.exe -DeploymentType Install -DeployMode Silent`.
+
+**Intune return codes to configure:**
+
+| Code | Meaning | Intune behaviour |
+|---|---|---|
+| `0` | Success | Installed; the detection rule then confirms it. |
+| `3010` | Soft reboot required | Success; reboot handled by the app's restart setting. |
+| `1618` | Another installation is in progress | **Retry**: Intune tries again later. |
+
+Always use a proper detection rule rather than relying on the exit code alone. To troubleshoot on the device, check `C:\ProgramData\Microsoft\IntuneManagementExtension\Logs\IntuneManagementExtension.log`; on current agents, most Win32 app download, install and detection detail is in `AppWorkload.log` in the same folder.
+
+### `Invoke-SystemContextTest.ps1`
+
+Win32 app installs, detection scripts and remediations run as `NT AUTHORITY\SYSTEM`, not as the signed-in user. Something that works in an administrator session can fail as `SYSTEM` because of a different profile, environment variables, drive mappings or proxy settings. This helper reproduces that context using Microsoft Sysinternals [PsExec](https://learn.microsoft.com/sysinternals/downloads/psexec). It requires an elevated console.
+
+| Mode | How | What happens |
+|---|---|---|
+| Interactive (default) | `.\Invoke-SystemContextTest.ps1` | Runs `PsExec.exe -accepteula -i -s powershell.exe` and opens a `SYSTEM` PowerShell window, which runs `whoami` first. |
+| Script | `-ScriptPath <file.ps1>` | Runs the script as `SYSTEM`, shows its output and logs the exit code. |
+| Command | `-Command '<command>'` | Runs the command as `SYSTEM` (passed as `-EncodedCommand`, so quoting is preserved) and logs the exit code. |
+
+```powershell
+.\Invoke-SystemContextTest.ps1                                            # interactive SYSTEM window
+.\Invoke-SystemContextTest.ps1 -ScriptPath C:\Packages\Detect-7Zip.ps1     # test a detection script
+.\Invoke-SystemContextTest.ps1 -Command 'whoami; Test-NetConnection manage.microsoft.com -Port 443' -WhatIf
+```
+
+Command mode writes a log (`SystemContextTest_<timestamp>.log`) with the target, exit code with its meaning (for example `3010` = soft reboot), duration and output. The script exits with the same code, so it can be chained in testing.
+
+> ⚠️ **SYSTEM context warning:** a `SYSTEM` session has full control of the device. Confirm the identity with `whoami` (expected: `nt authority\system`), **close the `SYSTEM` window immediately after testing**, and use this only on test devices you are authorised to administer. `-ExecutionPolicy Bypass` is applied only to the single `SYSTEM` PowerShell process that is started.
+
+---
+
 ## Quality checks
 
 Every push runs a [GitHub Actions workflow](.github/workflows/ci.yml) on a Linux runner:
@@ -264,7 +319,9 @@ Every push runs a [GitHub Actions workflow](.github/workflows/ci.yml) on a Linux
   - administrator requirements for the local scripts;
   - `-WhatIf` support and backup-before-delete in the enrolment clean-up script;
   - the exact Intune CSV header;
-  - the network test making no changes.
+  - the network test making no changes;
+  - `-WhatIf` support in the packaging and `SYSTEM` helpers;
+  - no third-party executables or packages committed.
 
 Run them locally:
 
@@ -283,6 +340,7 @@ Static checks confirm structure and safety, not behaviour: functional testing is
 - Least-privilege, read-only Graph scope for reporting.
 - No tenant IDs, credentials, serial numbers or user names in the code.
 - Local changes are opt-in, filtered, backed up and support `-WhatIf`; the network test is read-only.
+- Third-party tools (`IntuneWinAppUtil.exe`, `PsExec.exe`, TSS) are never redistributed; download them from Microsoft.
 - Errors are caught and reported with a non-zero exit code, so scripts can be used in automation.
 - `.gitignore` excludes generated CSV files, `.reg` backups and report folders.
 

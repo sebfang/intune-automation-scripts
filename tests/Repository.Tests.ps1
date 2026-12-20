@@ -120,6 +120,39 @@ Describe 'Endpoint Troubleshooting & Autopilot scripts' {
     }
 }
 
+Describe 'Packaging & SYSTEM context helpers' {
+    It '<Name> supports -WhatIf and -Confirm' -ForEach @(
+        @{ Name = 'New-IntuneWin32Package.ps1' }
+        @{ Name = 'Invoke-SystemContextTest.ps1' }
+    ) {
+        $parsed = Get-ScriptAst -Path (Join-Path $repoRoot $Name)
+        Get-CmdletBindingArgument -Ast $parsed.Ast -Name 'SupportsShouldProcess' | Should -Not -BeNullOrEmpty
+        (Get-Content -Path (Join-Path $repoRoot $Name) -Raw) | Should -Match 'ShouldProcess\('
+    }
+
+    It 'New-IntuneWin32Package.ps1 points to the official Content Prep Tool and verifies the output' {
+        $content = Get-Content -Path (Join-Path $repoRoot 'New-IntuneWin32Package.ps1') -Raw
+        $content | Should -Match ([regex]::Escape('https://github.com/microsoft/Microsoft-Win32-Content-Prep-Tool'))
+        $content | Should -Match '\.intunewin'
+        $content | Should -Match 'Test-Path -Path \$expectedFile -PathType Leaf'
+    }
+
+    It 'Invoke-SystemContextTest.ps1 requires administrator rights, links to Sysinternals and warns to check whoami' {
+        $parsed  = Get-ScriptAst -Path (Join-Path $repoRoot 'Invoke-SystemContextTest.ps1')
+        $content = Get-Content -Path (Join-Path $repoRoot 'Invoke-SystemContextTest.ps1') -Raw
+        $parsed.Ast.ScriptRequirements.IsElevationRequired | Should -BeTrue
+        $content | Should -Match ([regex]::Escape('https://learn.microsoft.com/sysinternals/downloads/psexec'))
+        $content | Should -Match ([regex]::Escape('nt authority\system'))
+        $content | Should -Match '-accepteula'
+    }
+
+    It 'does not commit third-party executables or packages' {
+        $repoFiles = Get-ChildItem -Path $repoRoot -Recurse -File -Include '*.exe', '*.intunewin', '*.zip' |
+            Where-Object { $_.FullName -notmatch '[\\/]\.git[\\/]' }
+        $repoFiles | Should -BeNullOrEmpty
+    }
+}
+
 Describe 'Repository hygiene' {
     It 'includes a LICENSE file' {
         Join-Path $repoRoot 'LICENSE' | Should -Exist
@@ -129,5 +162,7 @@ Describe 'Repository hygiene' {
         $gitignore = Get-Content -Path (Join-Path $repoRoot '.gitignore') -Raw
         $gitignore | Should -Match ([regex]::Escape('*.csv'))
         $gitignore | Should -Match ([regex]::Escape('*.reg'))
+        $gitignore | Should -Match ([regex]::Escape('*.exe'))
+        $gitignore | Should -Match ([regex]::Escape('*.intunewin'))
     }
 }

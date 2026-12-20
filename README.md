@@ -2,7 +2,7 @@
 
 [![PowerShell checks](https://github.com/sebfang/intune-automation-scripts/actions/workflows/ci.yml/badge.svg)](https://github.com/sebfang/intune-automation-scripts/actions/workflows/ci.yml) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
-PowerShell scripts for Microsoft Intune administration and Windows endpoint troubleshooting, in three groups:
+PowerShell scripts for Microsoft Intune administration and Windows endpoint troubleshooting, in five groups:
 
 1. **Cloud Reporting (Microsoft Graph):** read-only tenant reports for device hygiene and compliance evidence.
 2. **Endpoint Troubleshooting & Autopilot (Local):** scripts run on a Windows device to diagnose enrolment problems and prepare Autopilot registration.

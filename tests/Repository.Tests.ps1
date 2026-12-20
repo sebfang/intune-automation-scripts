@@ -1,0 +1,133 @@
+<#
+    Static Pester tests. They parse the scripts without running them, so they work on any
+    platform (including the Linux CI runner) and never touch Microsoft Graph, the registry
+    or the network.
+#>
+
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification = 'Pester shares variables between BeforeDiscovery, BeforeAll and It blocks.')]
+param ()
+
+BeforeDiscovery {
+    $repoRoot = Split-Path -Path $PSScriptRoot -Parent
+    $scripts = Get-ChildItem -Path $repoRoot -Filter '*.ps1' -File | ForEach-Object {
+        @{ Name = $_.Name; Path = $_.FullName }
+    }
+}
+
+BeforeAll {
+    $repoRoot = Split-Path -Path $PSScriptRoot -Parent
+
+    function Get-ScriptAst {
+        param ([string]$Path)
+        $tokens = $null
+        $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$tokens, [ref]$errors)
+        return @{ Ast = $ast; Errors = $errors }
+    }
+
+    function Get-CmdletBindingArgument {
+        param ($Ast, [string]$Name)
+        $attribute = $Ast.ParamBlock.Attributes | Where-Object { $_.TypeName.Name -eq 'CmdletBinding' }
+        $named = $attribute.NamedArguments | Where-Object { $_.ArgumentName -eq $Name }
+        return $named
+    }
+}
+
+Describe 'All scripts: <Name>' -ForEach $scripts {
+    BeforeAll {
+        $parsed  = Get-ScriptAst -Path $Path
+        $content = Get-Content -Path $Path -Raw
+    }
+
+    It 'parses without syntax errors' {
+        $parsed.Errors.Count | Should -Be 0
+    }
+
+    It 'has comment-based help with a synopsis and an example' {
+        $help = $parsed.Ast.GetHelpContent()
+        $help.Synopsis | Should -Not -BeNullOrEmpty
+        $help.Examples.Count | Should -BeGreaterThan 0
+    }
+
+    It 'uses [CmdletBinding()]' {
+        $parsed.Ast.ParamBlock.Attributes.TypeName.Name | Should -Contain 'CmdletBinding'
+    }
+
+    It 'contains no hardcoded GUIDs (tenant, client or device IDs)' {
+        $content | Should -Not -Match '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
+    }
+
+    It 'contains no embedded secrets' {
+        $content | Should -Not -Match '(?i)(client_?secret|password)\s*=\s*["''][^"'']+["'']'
+        $content | Should -Not -Match '(?i)ClientSecretCredential'
+    }
+}
+
+Describe 'Cloud Reporting scripts' {
+    It '<Name> requests only the read-only managed devices scope' -ForEach @(
+        @{ Name = 'Get-IntuneStaleDevices.ps1' }
+        @{ Name = 'Export-IntuneComplianceReport.ps1' }
+    ) {
+        $content = Get-Content -Path (Join-Path $repoRoot $Name) -Raw
+        $content | Should -Match "DeviceManagementManagedDevices\.Read\.All"
+        $content | Should -Not -Match 'ReadWrite\.All'
+        $content | Should -Not -Match 'PrivilegedOperations'
+    }
+
+    It 'Get-IntuneStaleDevices.ps1 uses a server-side lastSyncDateTime filter with a supported operator' {
+        $content = Get-Content -Path (Join-Path $repoRoot 'Get-IntuneStaleDevices.ps1') -Raw
+        $content | Should -Match 'lastSyncDateTime lt '
+    }
+}
+
+Describe 'Endpoint Troubleshooting & Autopilot scripts' {
+    It '<Name> requires administrator rights' -ForEach @(
+        @{ Name = 'Reset-IntuneEnrollmentGuid.ps1' }
+        @{ Name = 'Invoke-TssIntuneDiagnostics.ps1' }
+        @{ Name = 'Get-AutopilotHardwareHash.ps1' }
+    ) {
+        $parsed = Get-ScriptAst -Path (Join-Path $repoRoot $Name)
+        $parsed.Ast.ScriptRequirements.IsElevationRequired | Should -BeTrue
+    }
+
+    It 'Reset-IntuneEnrollmentGuid.ps1 supports -WhatIf with high confirm impact' {
+        $parsed = Get-ScriptAst -Path (Join-Path $repoRoot 'Reset-IntuneEnrollmentGuid.ps1')
+        Get-CmdletBindingArgument -Ast $parsed.Ast -Name 'SupportsShouldProcess' | Should -Not -BeNullOrEmpty
+        (Get-CmdletBindingArgument -Ast $parsed.Ast -Name 'ConfirmImpact').Argument.Value | Should -Be 'High'
+    }
+
+    It 'Reset-IntuneEnrollmentGuid.ps1 backs up keys before removing them' {
+        $content = Get-Content -Path (Join-Path $repoRoot 'Reset-IntuneEnrollmentGuid.ps1') -Raw
+        $content.IndexOf('Export-RegistryKey -PsPath') | Should -BeLessThan $content.IndexOf('Remove-Item -Path $keyPath')
+        $content | Should -Match 'ShouldProcess'
+    }
+
+    It 'Get-AutopilotHardwareHash.ps1 writes the exact Intune CSV header' {
+        $content = Get-Content -Path (Join-Path $repoRoot 'Get-AutopilotHardwareHash.ps1') -Raw
+        $content | Should -Match ([regex]::Escape("'Device Serial Number,Windows Product ID,Hardware Hash'"))
+        $content | Should -Match ([regex]::Escape("',Group Tag'"))
+    }
+
+    It 'Invoke-TssIntuneDiagnostics.ps1 points to the official TSS download' {
+        $content = Get-Content -Path (Join-Path $repoRoot 'Invoke-TssIntuneDiagnostics.ps1') -Raw
+        $content | Should -Match ([regex]::Escape('https://aka.ms/getTSS'))
+        $content | Should -Match '-AcceptEula'
+    }
+
+    It 'Test-IntuneNetworkEndpoints.ps1 is read-only' {
+        $content = Get-Content -Path (Join-Path $repoRoot 'Test-IntuneNetworkEndpoints.ps1') -Raw
+        $content | Should -Not -Match '(?i)Set-ItemProperty|New-NetFirewallRule|Set-NetFirewall|Remove-Item|netsh(\.exe)?\s+\S+\s+(set|add|delete|reset)'
+    }
+}
+
+Describe 'Repository hygiene' {
+    It 'includes a LICENSE file' {
+        Join-Path $repoRoot 'LICENSE' | Should -Exist
+    }
+
+    It 'ignores generated CSV reports and registry backups' {
+        $gitignore = Get-Content -Path (Join-Path $repoRoot '.gitignore') -Raw
+        $gitignore | Should -Match ([regex]::Escape('*.csv'))
+        $gitignore | Should -Match ([regex]::Escape('*.reg'))
+    }
+}

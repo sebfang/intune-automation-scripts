@@ -80,7 +80,7 @@ $relatedParents = @(
     'HKLM:\SOFTWARE\Microsoft\Provisioning\OMADM\Sessions'
 )
 
-function Write-Log {
+function Write-EnrollmentLog {
     param (
         [string]$Message,
         [ValidateSet('INFO', 'WARN', 'ERROR', 'OK')]
@@ -108,7 +108,7 @@ function Export-RegistryKey {
 
 try {
     if (-not (Test-Path -Path $enrollmentRoot)) {
-        Write-Log "Enrolment root not found: $enrollmentRoot. Nothing to do." 'WARN'
+        Write-EnrollmentLog "Enrolment root not found: $enrollmentRoot. Nothing to do." 'WARN'
         return
     }
 
@@ -178,7 +178,7 @@ try {
         }
         if (-not $logFile) {
             $logFile = Join-Path -Path $BackupPath -ChildPath 'Reset-IntuneEnrollmentGuid.log'
-            Write-Log "Backup and log folder: $BackupPath"
+            Write-EnrollmentLog "Backup and log folder: $BackupPath"
         }
 
         foreach ($keyPath in $keysForGuid) {
@@ -187,18 +187,18 @@ try {
                 $backupFile = Join-Path -Path $BackupPath -ChildPath "$safeName.reg"
 
                 if (-not (Export-RegistryKey -PsPath $keyPath -Destination $backupFile)) {
-                    Write-Log "Backup FAILED for $keyPath - key NOT removed." 'ERROR'
+                    Write-EnrollmentLog "Backup FAILED for $keyPath - key NOT removed." 'ERROR'
                     $skipped++
                     continue
                 }
-                Write-Log "Backed up $keyPath -> $backupFile"
+                Write-EnrollmentLog "Backed up $keyPath -> $backupFile"
 
                 Remove-Item -Path $keyPath -Recurse -Force
-                Write-Log "Removed $keyPath" 'OK'
+                Write-EnrollmentLog "Removed $keyPath" 'OK'
                 $removed++
             }
             catch {
-                Write-Log "Failed to process $keyPath : $($_.Exception.Message)" 'ERROR'
+                Write-EnrollmentLog "Failed to process $keyPath : $($_.Exception.Message)" 'ERROR'
                 $skipped++
             }
         }
@@ -214,6 +214,6 @@ try {
     }
 }
 catch {
-    Write-Log "Script failed: $($_.Exception.Message)" 'ERROR'
+    Write-EnrollmentLog "Script failed: $($_.Exception.Message)" 'ERROR'
     exit 1
 }

@@ -67,7 +67,7 @@ function Get-ShortHash {
     return ([System.BitConverter]::ToString($bytes) -replace '-', '').Substring(0, 12).ToLowerInvariant()
 }
 
-function New-ComplianceRow {
+function Get-ComplianceRow {
     param (
         [string]$Label,
         [object[]]$Devices,
@@ -130,9 +130,9 @@ try {
     $devices |
         Group-Object -Property { if ($_.OperatingSystem) { $_.OperatingSystem } else { 'Unknown' } } |
         Sort-Object -Property Count -Descending |
-        ForEach-Object { $summary.Add((New-ComplianceRow -Label $_.Name -Devices $_.Group -GeneratedUtc $generatedUtc)) }
+        ForEach-Object { $summary.Add((Get-ComplianceRow -Label $_.Name -Devices $_.Group -GeneratedUtc $generatedUtc)) }
 
-    $totalRow = New-ComplianceRow -Label 'All devices' -Devices $devices -GeneratedUtc $generatedUtc
+    $totalRow = Get-ComplianceRow -Label 'All devices' -Devices $devices -GeneratedUtc $generatedUtc
     $summary.Add($totalRow)
 
     $summaryPath = Join-Path -Path $OutputFolder -ChildPath "IntuneComplianceSummary_$timestamp.csv"

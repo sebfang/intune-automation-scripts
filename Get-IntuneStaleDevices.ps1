@@ -4,9 +4,11 @@
 
 .DESCRIPTION
     Connects to Microsoft Graph with the least-privilege delegated scope
-    DeviceManagementManagedDevices.Read.All, retrieves all Intune managed devices,
-    and exports those whose last check-in is older than the specified threshold
-    (or that have never synchronised) to a CSV report.
+    DeviceManagementManagedDevices.Read.All and retrieves only the managed devices whose
+    last check-in is older than the specified threshold (or that have never synchronised),
+    using a server-side $filter on lastSyncDateTime. Results are exported to a CSV report.
+    If the filter is rejected, the script falls back to retrieving all devices and
+    filtering locally.
 
     The script is read-only: it makes no changes to devices or policies.
     No tenant IDs, client secrets or certificates are stored in the script.
@@ -88,17 +90,26 @@ try {
         'managementAgent', 'serialNumber'
     )
 
-    Write-Verbose 'Retrieving Intune managed devices...'
-    $devices = @(Get-MgDeviceManagementManagedDevice -All -Property $properties)
-
-    if ($devices.Count -eq 0) {
-        Write-Warning 'No managed devices were returned. Check the account permissions and tenant.'
-        return
-    }
-
-    # 3. Filter for stale devices (client-side, for clarity and reliability)
     $nowUtc    = (Get-Date).ToUniversalTime()
     $cutoffUtc = $nowUtc.AddDays(-$DaysInactive)
+
+    # Server-side filter: Graph supports 'lt' and 'gt' on lastSyncDateTime. Devices that have
+    # never synchronised report 0001-01-01, so they are included by 'lt' as well.
+    $serverFilter = "lastSyncDateTime lt {0}" -f $cutoffUtc.ToString('yyyy-MM-ddTHH:mm:ssZ')
+
+    try {
+        Write-Verbose "Retrieving stale devices with server-side filter: $serverFilter"
+        $devices = @(Get-MgDeviceManagementManagedDevice -All -Filter $serverFilter -Property $properties)
+        $filterMode = 'server-side'
+    }
+    catch {
+        # Fallback: retrieve all devices and filter locally if the filter is rejected
+        Write-Warning "Server-side filter failed ($($_.Exception.Message)). Falling back to client-side filtering."
+        $devices = @(Get-MgDeviceManagementManagedDevice -All -Property $properties)
+        $filterMode = 'client-side (fallback)'
+    }
+
+    # 3. Confirm staleness locally (also covers the fallback path)
 
     $staleDevices = foreach ($device in $devices) {
         $lastSync = $device.LastSyncDateTime
@@ -135,7 +146,8 @@ try {
     Write-Host ''
     Write-Host '=== Intune stale device report ===' -ForegroundColor Cyan
     Write-Host ("Threshold        : {0} days (last sync before {1:yyyy-MM-dd} UTC)" -f $DaysInactive, $cutoffUtc)
-    Write-Host ("Devices checked  : {0}" -f $devices.Count)
+    Write-Host ("Query mode       : {0}" -f $filterMode)
+    Write-Host ("Devices returned : {0}" -f $devices.Count)
     Write-Host ("Stale devices    : {0}" -f $staleDevices.Count)
     Write-Host ("Anonymised       : {0}" -f [bool]$Anonymise)
     Write-Host ("Report saved to  : {0}" -f (Resolve-Path -Path $OutputPath))

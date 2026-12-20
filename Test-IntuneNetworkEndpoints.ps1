@@ -59,6 +59,7 @@
     enrolment and the Intune Management Extension use.
 #>
 
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'TimeoutMs is used inside helper functions; certificate callback parameters are required by the delegate signature.')]
 [CmdletBinding()]
 param (
     [ValidateSet('NorthAmerica', 'Europe', 'AsiaPacific')]
@@ -77,31 +78,31 @@ $ErrorActionPreference = 'Stop'
 
 # --- Endpoint definitions (ID = row in Microsoft's Intune endpoints article) -----------------
 # NoInspection = Microsoft states SSL inspection is not supported for this endpoint.
-function New-Endpoint {
+function Get-EndpointDefinition {
     param ([string]$Category, [string]$HostName, [int[]]$Tcp = @(), [int[]]$Udp = @(), [string]$Ref, [bool]$NoInspection = $false)
     [PSCustomObject]@{ Category = $Category; HostName = $HostName; Tcp = $Tcp; Udp = $Udp; Ref = $Ref; NoInspection = $NoInspection }
 }
 
 $endpoints = @(
-    New-Endpoint 'Intune core'         'manage.microsoft.com'                         -Tcp 80, 443 -Ref 'ID 163' -NoInspection $true
-    New-Endpoint 'Intune core'         'EnterpriseEnrollment.manage.microsoft.com'    -Tcp 80, 443 -Ref 'ID 163' -NoInspection $true
-    New-Endpoint 'Intune core'         'graph.microsoft.com'                          -Tcp 443     -Ref 'Access for managed devices'
-    New-Endpoint 'Intune core'         'go.microsoft.com'                             -Tcp 80, 443 -Ref 'ID 190'
-    New-Endpoint 'Entra ID'            'login.microsoftonline.com'                    -Tcp 80, 443 -Ref 'ID 56'
-    New-Endpoint 'Entra ID'            'device.login.microsoftonline.com'             -Tcp 443     -Ref 'TestDeviceRegConnectivity'
-    New-Endpoint 'Entra ID'            'login.live.com'                               -Tcp 443     -Ref 'ID 97'
-    New-Endpoint 'Device registration' 'enterpriseregistration.windows.net'           -Tcp 80, 443 -Ref 'ID 59'
-    New-Endpoint 'Device registration' 'certauth.enterpriseregistration.windows.net'  -Tcp 80, 443 -Ref 'ID 59'
-    New-Endpoint 'WNS'                 'sin.notify.windows.com'                       -Tcp 443     -Ref 'ID 171'
-    New-Endpoint 'WNS'                 'sinwns1011421.wns.windows.com'                -Tcp 443     -Ref 'ID 171'
-    New-Endpoint 'Delivery Optimisation' 'dl.delivery.mp.microsoft.com'              -Tcp 80, 443 -Ref 'ID 172'
-    New-Endpoint 'Delivery Optimisation' 'tsfe.trafficshaping.dsp.mp.microsoft.com'  -Tcp 80, 443 -Ref 'ID 164'
-    New-Endpoint 'Autopilot'           'time.windows.com'                             -Udp 123     -Ref 'ID 165'
-    New-Endpoint 'Autopilot'           'adl.windows.com'                              -Tcp 80, 443 -Ref 'ID 164'
-    New-Endpoint 'Autopilot'           'clientconfig.passport.net'                    -Tcp 443     -Ref 'ID 169'
-    New-Endpoint 'Autopilot TPM'       'ekop.intel.com'                               -Tcp 443     -Ref 'ID 173 (Intel TPM)'
-    New-Endpoint 'Autopilot TPM'       'ekcert.spserv.microsoft.com'                  -Tcp 443     -Ref 'ID 173'
-    New-Endpoint 'Autopilot TPM'       'ftpm.amd.com'                                 -Tcp 443     -Ref 'ID 173 (AMD fTPM)'
+    Get-EndpointDefinition 'Intune core'         'manage.microsoft.com'                         -Tcp 80, 443 -Ref 'ID 163' -NoInspection $true
+    Get-EndpointDefinition 'Intune core'         'EnterpriseEnrollment.manage.microsoft.com'    -Tcp 80, 443 -Ref 'ID 163' -NoInspection $true
+    Get-EndpointDefinition 'Intune core'         'graph.microsoft.com'                          -Tcp 443     -Ref 'Access for managed devices'
+    Get-EndpointDefinition 'Intune core'         'go.microsoft.com'                             -Tcp 80, 443 -Ref 'ID 190'
+    Get-EndpointDefinition 'Entra ID'            'login.microsoftonline.com'                    -Tcp 80, 443 -Ref 'ID 56'
+    Get-EndpointDefinition 'Entra ID'            'device.login.microsoftonline.com'             -Tcp 443     -Ref 'TestDeviceRegConnectivity'
+    Get-EndpointDefinition 'Entra ID'            'login.live.com'                               -Tcp 443     -Ref 'ID 97'
+    Get-EndpointDefinition 'Device registration' 'enterpriseregistration.windows.net'           -Tcp 80, 443 -Ref 'ID 59'
+    Get-EndpointDefinition 'Device registration' 'certauth.enterpriseregistration.windows.net'  -Tcp 80, 443 -Ref 'ID 59'
+    Get-EndpointDefinition 'WNS'                 'sin.notify.windows.com'                       -Tcp 443     -Ref 'ID 171'
+    Get-EndpointDefinition 'WNS'                 'sinwns1011421.wns.windows.com'                -Tcp 443     -Ref 'ID 171'
+    Get-EndpointDefinition 'Delivery Optimisation' 'dl.delivery.mp.microsoft.com'              -Tcp 80, 443 -Ref 'ID 172'
+    Get-EndpointDefinition 'Delivery Optimisation' 'tsfe.trafficshaping.dsp.mp.microsoft.com'  -Tcp 80, 443 -Ref 'ID 164'
+    Get-EndpointDefinition 'Autopilot'           'time.windows.com'                             -Udp 123     -Ref 'ID 165'
+    Get-EndpointDefinition 'Autopilot'           'adl.windows.com'                              -Tcp 80, 443 -Ref 'ID 164'
+    Get-EndpointDefinition 'Autopilot'           'clientconfig.passport.net'                    -Tcp 443     -Ref 'ID 169'
+    Get-EndpointDefinition 'Autopilot TPM'       'ekop.intel.com'                               -Tcp 443     -Ref 'ID 173 (Intel TPM)'
+    Get-EndpointDefinition 'Autopilot TPM'       'ekcert.spserv.microsoft.com'                  -Tcp 443     -Ref 'ID 173'
+    Get-EndpointDefinition 'Autopilot TPM'       'ftpm.amd.com'                                 -Tcp 443     -Ref 'ID 173 (AMD fTPM)'
 )
 
 $regionData = @{
@@ -112,15 +113,15 @@ $regionData = @{
 
 if ($Region) {
     foreach ($suffix in 'primary', 'secondary', 'hotfix') {
-        $endpoints += New-Endpoint "IME ($Region)" ("{0}-afd-{1}.manage.microsoft.com" -f $regionData[$Region].Ime, $suffix) -Tcp 443 -Ref 'Scripts and Win32 apps' -NoInspection $true
+        $endpoints += Get-EndpointDefinition "IME ($Region)" ("{0}-afd-{1}.manage.microsoft.com" -f $regionData[$Region].Ime, $suffix) -Tcp 443 -Ref 'Scripts and Win32 apps' -NoInspection $true
     }
     foreach ($maaHost in $regionData[$Region].Maa) {
-        $endpoints += New-Endpoint "MAA ($Region)" $maaHost -Tcp 443 -Ref 'Microsoft Azure Attestation' -NoInspection $true
+        $endpoints += Get-EndpointDefinition "MAA ($Region)" $maaHost -Tcp 443 -Ref 'Microsoft Azure Attestation' -NoInspection $true
     }
 }
 
 # --- Test helpers ---------------------------------------------------------------------------
-function Test-Dns {
+function Test-DnsResolution {
     param ([string]$HostName)
     try {
         $ips = @(Resolve-DnsName -Name $HostName -DnsOnly -ErrorAction Stop |
@@ -218,7 +219,7 @@ try {
 
     foreach ($ep in $endpoints) {
         Write-Verbose "Testing $($ep.HostName)"
-        $dns = Test-Dns -HostName $ep.HostName
+        $dns = Test-DnsResolution -HostName $ep.HostName
         Add-Result $ep 'DNS' '' $(if ($dns.Ok) { 'Pass' } else { 'Fail' }) $dns.Detail
 
         foreach ($port in $ep.Tcp) {

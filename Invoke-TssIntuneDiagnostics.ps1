@@ -136,7 +136,7 @@ function Show-TssMissingHelp {
     Write-Host ''
 }
 
-function Test-TssPrerequisites {
+function Test-TssPrerequisite {
     # Returns $true if TSS can run in this session; reports problems without changing policy
     if ($Host.Name -eq 'Windows PowerShell ISE Host') {
         throw 'TSS is not supported in the PowerShell ISE. Run this script from an elevated PowerShell console.'
@@ -184,7 +184,7 @@ try {
                 Write-Step "Unblocking TSS scripts in $TssPath"
                 Get-ChildItem -Path (Join-Path -Path $TssPath -ChildPath '*.ps*') -Recurse | Unblock-File -Confirm:$false
             }
-            $tssReady = Test-TssPrerequisites
+            $tssReady = Test-TssPrerequisite
             if (-not $tssReady) { $results.TSS = 'Not run - prerequisites not met (see messages above)' }
             elseif ($UpdateTss) {
                 Write-Step 'Updating the TSS package (TSS.ps1 -Update)...'

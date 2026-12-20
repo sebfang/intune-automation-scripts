@@ -1,5 +1,7 @@
 # Intune Automation Scripts
 
+[![PowerShell checks](https://github.com/sebfang/intune-automation-scripts/actions/workflows/ci.yml/badge.svg)](https://github.com/sebfang/intune-automation-scripts/actions/workflows/ci.yml) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+
 PowerShell scripts for Microsoft Intune administration and Windows endpoint troubleshooting, in two groups:
 
 1. **Cloud Reporting (Microsoft Graph):** read-only tenant reports for device hygiene and compliance evidence.
@@ -33,7 +35,7 @@ PowerShell scripts for Microsoft Intune administration and Windows endpoint trou
 
 | Script | Purpose |
 |---|---|
-| `Get-IntuneStaleDevices.ps1` | Lists managed devices that have not synchronised within a configurable number of days (default: 30), or have never synchronised. |
+| `Get-IntuneStaleDevices.ps1` | Lists managed devices that have not synchronised within a configurable number of days (default: 30), or have never synchronised. Uses a server-side `$filter` on `lastSyncDateTime`, falling back to local filtering if the filter is rejected. |
 | `Export-IntuneComplianceReport.ps1` | Summarises compliance state (Compliant / Noncompliant / In grace period / Other) by operating system, with an optional per-device detail file. |
 
 ### Prerequisites
@@ -250,6 +252,32 @@ Results are **Pass**, **Fail**, **Review** or **Skipped** (when DNS fails). The 
 
 ---
 
+## Quality checks
+
+Every push runs a [GitHub Actions workflow](.github/workflows/ci.yml) on a Linux runner:
+
+- **PSScriptAnalyzer** with the repository's [settings](PSScriptAnalyzerSettings.psd1). The build fails on any error or warning. `PSAvoidUsingWriteHost` is excluded because these are interactive admin tools with coloured console output.
+- **Pester** [static tests](tests/Repository.Tests.ps1). These parse every script without running it, so they never touch Microsoft Graph, the registry or the network. They check:
+  - syntax and comment-based help;
+  - no hardcoded GUIDs or secrets;
+  - read-only Graph scopes for the reporting scripts;
+  - administrator requirements for the local scripts;
+  - `-WhatIf` support and backup-before-delete in the enrolment clean-up script;
+  - the exact Intune CSV header;
+  - the network test making no changes.
+
+Run them locally:
+
+```powershell
+Install-Module PSScriptAnalyzer, Pester -Scope CurrentUser
+Invoke-ScriptAnalyzer -Path . -Recurse -Settings .\PSScriptAnalyzerSettings.psd1
+Invoke-Pester -Path .\tests -Output Detailed
+```
+
+Static checks confirm structure and safety, not behaviour: functional testing is done in a test tenant and on test devices.
+
+---
+
 ## Security and good practice
 
 - Least-privilege, read-only Graph scope for reporting.
@@ -260,4 +288,4 @@ Results are **Pass**, **Fail**, **Review** or **Skipped** (when DNS fails). The 
 
 ## Licence
 
-MIT
+[MIT](LICENSE)

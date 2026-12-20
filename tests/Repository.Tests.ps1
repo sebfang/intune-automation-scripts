@@ -153,6 +153,39 @@ Describe 'Packaging & SYSTEM context helpers' {
     }
 }
 
+Describe 'Intune Remediations: <Name>' -ForEach @(
+    @{ Name = 'Detect-ImeServiceHealth.ps1' }
+    @{ Name = 'Remediate-ImeServiceHealth.ps1' }
+) {
+    BeforeAll {
+        $path    = Join-Path -Path (Join-Path -Path $repoRoot -ChildPath 'remediations') -ChildPath $Name
+        $parsed  = Get-ScriptAst -Path $path
+        $content = Get-Content -Path $path -Raw
+    }
+
+    It 'parses without syntax errors and has help' {
+        $parsed.Errors.Count | Should -Be 0
+        $parsed.Ast.GetHelpContent().Synopsis | Should -Not -BeNullOrEmpty
+    }
+
+    It 'follows the exit 0 / exit 1 contract' {
+        $content | Should -Match 'exit 0'
+        $content | Should -Match 'exit 1'
+    }
+
+    It 'reports to the Intune portal via STDOUT (Write-Output, not Write-Host)' {
+        $content | Should -Match 'Write-Output'
+        $content | Should -Not -Match 'Write-Host'
+    }
+}
+
+Describe 'Intune Remediations: detection is read-only' {
+    It 'Detect-ImeServiceHealth.ps1 makes no changes' {
+        $content = Get-Content -Path (Join-Path -Path (Join-Path -Path $repoRoot -ChildPath 'remediations') -ChildPath 'Detect-ImeServiceHealth.ps1') -Raw
+        $content | Should -Not -Match '(?i)Set-Service|Start-Service|Restart-Service|Stop-Service'
+    }
+}
+
 Describe 'Repository hygiene' {
     It 'includes a LICENSE file' {
         Join-Path $repoRoot 'LICENSE' | Should -Exist

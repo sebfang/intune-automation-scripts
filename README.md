@@ -7,6 +7,7 @@ PowerShell scripts for Microsoft Intune administration and Windows endpoint trou
 1. **Cloud Reporting (Microsoft Graph):** read-only tenant reports for device hygiene and compliance evidence.
 2. **Endpoint Troubleshooting & Autopilot (Local):** scripts run on a Windows device to diagnose enrolment problems and prepare Autopilot registration.
 3. **Win32 Packaging & SYSTEM Context Testing:** helpers for packaging Win32 apps and reproducing the Intune Management Extension's `SYSTEM` context.
+4. **Intune Remediations:** a detection and remediation script pair in [`remediations/`](remediations/).
 
 > **Scope note:** These are personal learning and portfolio scripts, built for use in a test tenant and on test devices. They are not taken from any employer's environment, and the repository contains no customer data, tenant IDs, serial numbers or user names.
 
@@ -24,6 +25,8 @@ PowerShell scripts for Microsoft Intune administration and Windows endpoint trou
 | Endpoint & Autopilot | `Test-IntuneNetworkEndpoints.ps1` | Local device → Microsoft endpoints | No (read-only network tests) |
 | Packaging & SYSTEM | `New-IntuneWin32Package.ps1` | Local files | Creates a `.intunewin` file (`-WhatIf` supported) |
 | Packaging & SYSTEM | `Invoke-SystemContextTest.ps1` | Local device as `SYSTEM` | Runs what you specify as `SYSTEM` (`-WhatIf` supported) |
+| Remediations | `remediations/Detect-ImeServiceHealth.ps1` | Intune Remediations | No (detection only) |
+| Remediations | `remediations/Remediate-ImeServiceHealth.ps1` | Intune Remediations | Yes: sets the IME service to Automatic and starts it |
 
 📘 **Reference:** [Microsoft Graph API quick reference for Intune & Autopilot](docs/Graph-API-Cheatsheet.md): common endpoints, least-privilege scopes, filtering, pagination and throttling.
 
@@ -307,6 +310,33 @@ Command mode writes a log (`SystemContextTest_<timestamp>.log`) with the target,
 
 ---
 
+## 4. Intune Remediations
+
+A script pair for [Intune Remediations](https://learn.microsoft.com/intune/device-management/tools/deploy-remediations) (formerly Proactive Remediations) that keeps the Intune Management Extension (IME) service healthy.
+
+| Script | What it does |
+|---|---|
+| `remediations/Detect-ImeServiceHealth.ps1` | Checks that the `IntuneManagementExtension` service exists, has startup type `Automatic` and is `Running`. Makes no changes. |
+| `remediations/Remediate-ImeServiceHealth.ps1` | Sets the startup type to `Automatic`, starts the service, waits up to 30 seconds and confirms the result. |
+
+**How the remediation contract works:**
+
+- The **detection** script runs on schedule. `exit 0` means compliant, so nothing else happens. `exit 1` means an issue was found, so Intune runs the remediation script.
+- The **remediation** script returns `exit 0` on success and `exit 1` on failure. Intune then runs detection again to confirm the fix.
+- Each script writes **one line** with `Write-Output`, for example `NON-COMPLIANT: IntuneManagementExtension StartType=Manual, Status=Stopped`. Intune shows this line in the device status report, so keep it short and specific.
+
+**Recommended settings** (Intune admin centre > Devices > Scripts and remediations > Remediations > Create):
+
+| Setting | Value | Why |
+|---|---|---|
+| Run this script using the logged-on credentials | **No** | Runs as `SYSTEM`, which is needed to change a service. |
+| Enforce script signature check | No (or Yes, if you sign your scripts) | Unsigned scripts fail when this is set to Yes. |
+| Run script in 64-bit PowerShell | **Yes** | Avoids 32-bit redirection of registry and system paths. |
+
+> **Note:** the IME is also the component that runs Remediations, so the pair cannot recover a device where the IME is completely broken. Its practical value is catching **configuration drift**, such as the startup type being changed to `Manual` or `Disabled`, or the service stopped by another tool, before the device stops receiving scripts and Win32 apps. Test both scripts as `SYSTEM` first with `Invoke-SystemContextTest.ps1 -ScriptPath`.
+
+---
+
 ## Quality checks
 
 Every push runs a [GitHub Actions workflow](.github/workflows/ci.yml) on a Linux runner:
@@ -321,7 +351,8 @@ Every push runs a [GitHub Actions workflow](.github/workflows/ci.yml) on a Linux
   - the exact Intune CSV header;
   - the network test making no changes;
   - `-WhatIf` support in the packaging and `SYSTEM` helpers;
-  - no third-party executables or packages committed.
+  - no third-party executables or packages committed;
+  - the `exit 0` / `exit 1` contract and read-only detection in the Remediations pair.
 
 Run them locally:
 

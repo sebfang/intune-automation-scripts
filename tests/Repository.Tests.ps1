@@ -236,6 +236,7 @@ Describe 'Intune Remediations: detection is read-only' {
 
 Describe 'Custom Compliance: <Name>' -ForEach @(
     @{ Name = 'defender-antivirus-health' }
+    @{ Name = 'bitlocker-encryption-health' }
 ) {
     BeforeAll {
         $folder    = Join-Path -Path (Join-Path -Path $repoRoot -ChildPath 'custom-compliance') -ChildPath $Name

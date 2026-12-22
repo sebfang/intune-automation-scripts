@@ -31,6 +31,7 @@ PowerShell scripts for Microsoft Intune administration and Windows endpoint trou
 | Remediations | `remediations/Remediate-ImeServiceHealth.ps1` | Intune Remediations | Yes: sets the IME service to Automatic and starts it |
 | Migration | `Remove-ConfigMgrClient.ps1` | Local device | Only with `-Uninstall` (`-WhatIf` supported) |
 | Custom Compliance | `custom-compliance/defender-antivirus-health/` | Intune compliance policy | No (discovery is read-only) |
+| Custom Compliance | `custom-compliance/bitlocker-encryption-health/` | Intune compliance policy | No (discovery is read-only) |
 
 📘 **Reference:** [Microsoft Graph API quick reference for Intune & Autopilot](docs/Graph-API-Cheatsheet.md): common endpoints, least-privilege scopes, filtering, pagination and throttling.
 
@@ -371,6 +372,7 @@ As a safeguard, `-Uninstall` stops if no Intune MDM enrolment (`ProviderID = MS 
 | Policy | Checks |
 |---|---|
 | [`defender-antivirus-health`](custom-compliance/defender-antivirus-health/) | Microsoft Defender Antivirus service running, real-time protection on, and antivirus definitions no more than 3 days old. |
+| [`bitlocker-encryption-health`](custom-compliance/bitlocker-encryption-health/) | OS drive protection on and fully encrypted, with a TPM protector and a recovery password; no unprotected fixed data drives. Reads the current state, unlike the built-in *Require BitLocker* setting, which is measured at boot. |
 
 `MoreInfoUrl` values are placeholders (`https://example.com/compliance-help`); replace them with your organisation's help page before deploying.
 

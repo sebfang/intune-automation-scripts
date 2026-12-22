@@ -1,0 +1,46 @@
+{
+  "Rules": [
+    {
+      "SettingName": "DefenderServiceRunning",
+      "Operator": "IsEquals",
+      "DataType": "Boolean",
+      "Operand": true,
+      "MoreInfoUrl": "https://example.com/compliance-help",
+      "RemediationStrings": [
+        {
+          "Language": "en_US",
+          "Title": "Microsoft Defender Antivirus is not running.",
+          "Description": "The Microsoft Defender Antivirus service must be running. Restart your device. If the problem continues, contact your IT service desk."
+        }
+      ]
+    },
+    {
+      "SettingName": "RealTimeProtectionEnabled",
+      "Operator": "IsEquals",
+      "DataType": "Boolean",
+      "Operand": true,
+      "MoreInfoUrl": "https://example.com/compliance-help",
+      "RemediationStrings": [
+        {
+          "Language": "en_US",
+          "Title": "Real-time protection is turned off.",
+          "Description": "Open Windows Security > Virus & threat protection and turn on Real-time protection. If you cannot change it, contact your IT service desk."
+        }
+      ]
+    },
+    {
+      "SettingName": "AntivirusSignatureAgeDays",
+      "Operator": "LessEquals",
+      "DataType": "Int64",
+      "Operand": 3,
+      "MoreInfoUrl": "https://example.com/compliance-help",
+      "RemediationStrings": [
+        {
+          "Language": "en_US",
+          "Title": "Antivirus definitions are out of date. Age discovered: {ActualValue} days.",
+          "Description": "Antivirus definitions must be no more than 3 days old. Connect to the internet, open Windows Security > Virus & threat protection and select Check for updates."
+        }
+      ]
+    }
+  ]
+}

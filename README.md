@@ -2,13 +2,14 @@
 
 [![PowerShell checks](https://github.com/sebfang/intune-automation-scripts/actions/workflows/ci.yml/badge.svg)](https://github.com/sebfang/intune-automation-scripts/actions/workflows/ci.yml) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
-PowerShell scripts for Microsoft Intune administration and Windows endpoint troubleshooting, in five groups:
+PowerShell scripts for Microsoft Intune administration and Windows endpoint troubleshooting, in six groups:
 
 1. **Cloud Reporting (Microsoft Graph):** read-only tenant reports for device hygiene and compliance evidence.
 2. **Endpoint Troubleshooting & Autopilot (Local):** scripts run on a Windows device to diagnose enrolment problems and prepare Autopilot registration.
 3. **Win32 Packaging & SYSTEM Context Testing:** helpers for packaging Win32 apps and reproducing the Intune Management Extension's `SYSTEM` context.
 4. **Intune Remediations:** a detection and remediation script pair in [`remediations/`](remediations/).
 5. **ConfigMgr to Intune Migration:** a helper to detect and, optionally, remove the Configuration Manager client.
+6. **Custom Compliance:** Intune custom compliance policies (discovery script and rules file) in [`custom-compliance/`](custom-compliance/).
 
 > **Scope note:** These are personal learning and portfolio scripts, built for use in a test tenant and on test devices. They are not taken from any employer's environment, and the repository contains no customer data, tenant IDs, serial numbers or user names.
 
@@ -29,6 +30,8 @@ PowerShell scripts for Microsoft Intune administration and Windows endpoint trou
 | Remediations | `remediations/Detect-ImeServiceHealth.ps1` | Intune Remediations | No (detection only) |
 | Remediations | `remediations/Remediate-ImeServiceHealth.ps1` | Intune Remediations | Yes: sets the IME service to Automatic and starts it |
 | Migration | `Remove-ConfigMgrClient.ps1` | Local device | Only with `-Uninstall` (`-WhatIf` supported) |
+| Custom Compliance | `custom-compliance/defender-antivirus-health/` | Intune compliance policy | No (discovery is read-only) |
+| Custom Compliance | `custom-compliance/bitlocker-encryption-health/` | Intune compliance policy | No (discovery is read-only) |
 
 📘 **Reference:** [Microsoft Graph API quick reference for Intune & Autopilot](docs/Graph-API-Cheatsheet.md): common endpoints, least-privilege scopes, filtering, pagination and throttling.
 
@@ -362,6 +365,19 @@ As a safeguard, `-Uninstall` stops if no Intune MDM enrolment (`ProviderID = MS 
 
 ---
 
+## 6. Custom Compliance
+
+[Intune custom compliance](https://learn.microsoft.com/intune/device-security/compliance/custom-settings) checks device settings that the built-in compliance policies do not cover. Each policy has its own folder containing a read-only `discovery.ps1` (returns one line of compressed JSON), a `rules.json` (compliant values and Company Portal messages) and a `README.md` (check logic, upload steps and example output).
+
+| Policy | Checks |
+|---|---|
+| [`defender-antivirus-health`](custom-compliance/defender-antivirus-health/) | Microsoft Defender Antivirus service running, real-time protection on, and antivirus definitions no more than 3 days old. |
+| [`bitlocker-encryption-health`](custom-compliance/bitlocker-encryption-health/) | OS drive protection on and fully encrypted, with a TPM protector and a recovery password; no unprotected fixed data drives. Reads the current state, unlike the built-in *Require BitLocker* setting, which is measured at boot. |
+
+`MoreInfoUrl` values are placeholders (`https://example.com/compliance-help`); replace them with your organisation's help page before deploying.
+
+---
+
 ## Quality checks
 
 Every push runs a [GitHub Actions workflow](.github/workflows/ci.yml) on a Linux runner:
@@ -378,7 +394,8 @@ Every push runs a [GitHub Actions workflow](.github/workflows/ci.yml) on a Linux
   - `-WhatIf` support in the packaging and `SYSTEM` helpers;
   - no third-party executables or packages committed;
   - the `exit 0` / `exit 1` contract and read-only detection in the Remediations pair;
-  - in the ConfigMgr helper, the uninstall only runs behind `-Uninstall` and confirmation, after an Intune enrolment check.
+  - in the ConfigMgr helper, the uninstall only runs behind `-Uninstall` and confirmation, after an Intune enrolment check;
+  - in each custom compliance policy, compressed JSON output, valid rules with supported operators and data types, and every rule setting discovered by the script.
 
 Run them locally:
 

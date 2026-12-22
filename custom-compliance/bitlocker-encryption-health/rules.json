@@ -1,0 +1,74 @@
+{
+  "Rules": [
+    {
+      "SettingName": "OsDriveProtectionOn",
+      "Operator": "IsEquals",
+      "DataType": "Boolean",
+      "Operand": true,
+      "MoreInfoUrl": "https://example.com/compliance-help",
+      "RemediationStrings": [
+        {
+          "Language": "en_US",
+          "Title": "BitLocker protection is off on your Windows drive.",
+          "Description": "BitLocker must protect the drive that Windows is installed on. Restart your device to let protection resume. If the problem continues, contact your IT service desk."
+        }
+      ]
+    },
+    {
+      "SettingName": "OsDriveFullyEncrypted",
+      "Operator": "IsEquals",
+      "DataType": "Boolean",
+      "Operand": true,
+      "MoreInfoUrl": "https://example.com/compliance-help",
+      "RemediationStrings": [
+        {
+          "Language": "en_US",
+          "Title": "Your Windows drive is not fully encrypted.",
+          "Description": "Encryption may still be in progress. Keep your device switched on and connected to power, then check again later. If this message remains after a day, contact your IT service desk."
+        }
+      ]
+    },
+    {
+      "SettingName": "OsDriveTpmProtector",
+      "Operator": "IsEquals",
+      "DataType": "Boolean",
+      "Operand": true,
+      "MoreInfoUrl": "https://example.com/compliance-help",
+      "RemediationStrings": [
+        {
+          "Language": "en_US",
+          "Title": "BitLocker is not using the device's security chip (TPM).",
+          "Description": "Your Windows drive must be protected by the Trusted Platform Module (TPM). Contact your IT service desk to correct the BitLocker configuration."
+        }
+      ]
+    },
+    {
+      "SettingName": "OsDriveRecoveryPassword",
+      "Operator": "IsEquals",
+      "DataType": "Boolean",
+      "Operand": true,
+      "MoreInfoUrl": "https://example.com/compliance-help",
+      "RemediationStrings": [
+        {
+          "Language": "en_US",
+          "Title": "Your Windows drive has no BitLocker recovery password.",
+          "Description": "A recovery password is needed to unlock your device if you are locked out. Contact your IT service desk to add one."
+        }
+      ]
+    },
+    {
+      "SettingName": "UnprotectedFixedDataDrives",
+      "Operator": "IsEquals",
+      "DataType": "Int64",
+      "Operand": 0,
+      "MoreInfoUrl": "https://example.com/compliance-help",
+      "RemediationStrings": [
+        {
+          "Language": "en_US",
+          "Title": "Unencrypted internal drives found: {ActualValue}.",
+          "Description": "All internal (fixed) data drives must be protected by BitLocker. Contact your IT service desk to encrypt them."
+        }
+      ]
+    }
+  ]
+}

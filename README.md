@@ -2,7 +2,7 @@
 
 [![PowerShell checks](https://github.com/sebfang/intune-automation-scripts/actions/workflows/ci.yml/badge.svg)](https://github.com/sebfang/intune-automation-scripts/actions/workflows/ci.yml) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
-PowerShell scripts for Microsoft Intune administration and Windows endpoint troubleshooting, in six groups:
+PowerShell scripts for Microsoft Intune administration and Windows endpoint troubleshooting, in seven groups:
 
 1. **Cloud Reporting (Microsoft Graph):** read-only tenant reports for device hygiene and compliance evidence.
 2. **Endpoint Troubleshooting & Autopilot (Local):** scripts run on a Windows device to diagnose enrolment problems and prepare Autopilot registration.
@@ -10,6 +10,7 @@ PowerShell scripts for Microsoft Intune administration and Windows endpoint trou
 4. **Intune Remediations:** a detection and remediation script pair in [`remediations/`](remediations/).
 5. **ConfigMgr to Intune Migration:** a helper to detect and, optionally, remove the Configuration Manager client.
 6. **Custom Compliance:** Intune custom compliance policies (discovery script and rules file) in [`custom-compliance/`](custom-compliance/).
+7. **Autopilot Branding:** time zone, app removal, Start menu and wallpaper settings applied during provisioning, in [`autopilot-branding/`](autopilot-branding/).
 
 > **Scope note:** These are personal learning and portfolio scripts, built for use in a test tenant and on test devices. They are not taken from any employer's environment, and the repository contains no customer data, tenant IDs, serial numbers or user names.
 
@@ -32,6 +33,7 @@ PowerShell scripts for Microsoft Intune administration and Windows endpoint trou
 | Migration | `Remove-ConfigMgrClient.ps1` | Local device | Only with `-Uninstall` (`-WhatIf` supported) |
 | Custom Compliance | `custom-compliance/defender-antivirus-health/` | Intune compliance policy | No (discovery is read-only) |
 | Custom Compliance | `custom-compliance/bitlocker-encryption-health/` | Intune compliance policy | No (discovery is read-only) |
+| Autopilot Branding | `autopilot-branding/Invoke-AutopilotBranding.ps1` | Local device as `SYSTEM` | **Yes**: applies the sections enabled in its JSON file (`-WhatIf` supported) |
 
 📘 **Reference:** [Microsoft Graph API quick reference for Intune & Autopilot](docs/Graph-API-Cheatsheet.md): common endpoints, least-privilege scopes, filtering, pagination and throttling.
 
@@ -378,6 +380,18 @@ As a safeguard, `-Uninstall` stops if no Intune MDM enrolment (`ProviderID = MS 
 
 ---
 
+## 7. Autopilot Branding
+
+[`Invoke-AutopilotBranding.ps1`](autopilot-branding/Invoke-AutopilotBranding.ps1) customises a device while Windows Autopilot provisions it. It is deployed as a Win32 app, runs as `SYSTEM` and is driven by a JSON file ([`config.example.json`](autopilot-branding/config.example.json)).
+
+- **Optional sections:** time zone, removal of named built-in apps (provisioned and installed), Windows 11 Start menu layout, desktop wallpaper and lock screen.
+- **Safe by design:** the whole configuration is validated before anything changes, wildcard app names are rejected, and `-WhatIf` previews every action.
+- **Detection:** a registry tag containing the configuration version is written only when every section succeeds.
+
+The [module README](autopilot-branding/README.md) covers testing, packaging, the Intune install command, the detection rule and known limitations.
+
+---
+
 ## Quality checks
 
 Every push runs a [GitHub Actions workflow](.github/workflows/ci.yml) on a Linux runner:
@@ -395,7 +409,8 @@ Every push runs a [GitHub Actions workflow](.github/workflows/ci.yml) on a Linux
   - no third-party executables or packages committed;
   - the `exit 0` / `exit 1` contract and read-only detection in the Remediations pair;
   - in the ConfigMgr helper, the uninstall only runs behind `-Uninstall` and confirmation, after an Intune enrolment check;
-  - in each custom compliance policy, compressed JSON output, valid rules with supported operators and data types, and every rule setting discovered by the script.
+  - in each custom compliance policy, compressed JSON output, valid rules with supported operators and data types, and every rule setting discovered by the script;
+  - in Autopilot Branding, valid sample configuration, validation before any change, and a detection tag written only after success.
 
 Run them locally:
 
@@ -414,10 +429,10 @@ Static checks confirm structure and safety, not behaviour. Test each script in a
 
 - Least-privilege, read-only Graph scope for reporting.
 - No tenant IDs, credentials, serial numbers or user names in the code.
-- Every script that changes something supports `-WhatIf`; the enrolment clean-up and ConfigMgr removal are also opt-in, and registry changes are backed up first. The network test and the detection scripts are read-only.
+- Every script that changes something supports `-WhatIf`; the enrolment clean-up and ConfigMgr removal are also opt-in, and the enrolment clean-up backs up each registry key first. The network test and the detection scripts are read-only.
 - Third-party tools (`IntuneWinAppUtil.exe`, `PsExec.exe`, TSS) are never redistributed; download them from Microsoft.
 - Errors are caught and reported with a non-zero exit code, so scripts can be used in automation.
-- `.gitignore` excludes generated CSV, `.reg` and `.log` files, `.exe` and `.intunewin` files, and report folders.
+- `.gitignore` excludes generated CSV, `.reg` and `.log` files, `.exe` and `.intunewin` files, report folders, and the private Autopilot Branding configuration and images.
 
 ## Licence
 

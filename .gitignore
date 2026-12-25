@@ -4,3 +4,5 @@
 *.exe
 *.intunewin
 reports/
+autopilot-branding/config.json
+autopilot-branding/assets/

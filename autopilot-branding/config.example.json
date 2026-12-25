@@ -1,0 +1,26 @@
+{
+  "ConfigVersion": "1.0.0",
+  "TimeZone": {
+    "Enabled": true,
+    "Id": "GMT Standard Time"
+  },
+  "RemoveApps": {
+    "Enabled": true,
+    "Names": [
+      "Microsoft.BingNews",
+      "Microsoft.MicrosoftSolitaireCollection"
+    ]
+  },
+  "StartMenu": {
+    "Enabled": false,
+    "LayoutPath": "assets\\start2.bin"
+  },
+  "Wallpaper": {
+    "Enabled": false,
+    "ImagePath": "assets\\wallpaper.jpg"
+  },
+  "LockScreen": {
+    "Enabled": false,
+    "ImagePath": "assets\\lockscreen.jpg"
+  }
+}

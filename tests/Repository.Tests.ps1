@@ -288,6 +288,69 @@ Describe 'Custom Compliance: <Name>' -ForEach @(
     }
 }
 
+Describe 'Autopilot Branding' {
+    BeforeAll {
+        $folder     = Join-Path -Path $repoRoot -ChildPath 'autopilot-branding'
+        $parsed     = Get-ScriptAst -Path (Join-Path -Path $folder -ChildPath 'Invoke-AutopilotBranding.ps1')
+        $content    = Get-Content -Path (Join-Path -Path $folder -ChildPath 'Invoke-AutopilotBranding.ps1') -Raw
+        $configText = Get-Content -Path (Join-Path -Path $folder -ChildPath 'config.example.json') -Raw
+    }
+
+    It 'parses without syntax errors' {
+        $parsed.Errors.Count | Should -Be 0
+    }
+
+    It 'has comment-based help with a synopsis and an example' {
+        $help = $parsed.Ast.GetHelpContent()
+        $help.Synopsis | Should -Not -BeNullOrEmpty
+        $help.Examples.Count | Should -BeGreaterThan 0
+    }
+
+    It 'requires administrator rights' {
+        $parsed.Ast.ScriptRequirements.IsElevationRequired | Should -BeTrue
+    }
+
+    It 'supports -WhatIf, in the script and in every function that changes the device' {
+        Get-CmdletBindingArgument -Ast $parsed.Ast -Name 'SupportsShouldProcess' | Should -Not -BeNullOrEmpty
+        $functions = $parsed.Ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) |
+            Where-Object { $_.Name -match '^(Set|Remove|Clear)-' }
+        @($functions).Count | Should -BeGreaterThan 0
+        foreach ($function in $functions) {
+            $function.Extent.Text | Should -Match 'SupportsShouldProcess' -Because $function.Name
+            $function.Extent.Text | Should -Match '\$PSCmdlet\.ShouldProcess\(' -Because $function.Name
+        }
+    }
+
+    It 'contains no hardcoded GUIDs, secrets or URLs in the script or sample configuration' {
+        foreach ($text in $content, $configText) {
+            $text | Should -Not -Match '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
+            $text | Should -Not -Match '(?i)(client_?secret|password)["'']?\s*[=:]\s*["''][^"'']+["'']'
+            $text | Should -Not -Match '(?i)https?://'
+        }
+    }
+
+    It 'config.example.json is valid JSON and contains only settings the script accepts' {
+        { $configText | ConvertFrom-Json } | Should -Not -Throw
+        $config = $configText | ConvertFrom-Json
+        $config.ConfigVersion | Should -Match '^\d+(\.\d+){1,3}$'
+        foreach ($name in $config.PSObject.Properties.Name) {
+            $content | Should -Match "'$name'"
+            if ($name -ne 'ConfigVersion') { $config.$name.Enabled -is [bool] | Should -BeTrue -Because "$name.Enabled must be true or false" }
+        }
+    }
+
+    It 'validates the configuration before changes and writes the detection version last' {
+        $validate = $content.IndexOf('$plan = Read-BrandingConfig')
+        $clear    = $content.LastIndexOf('Clear-BrandingTag')
+        $apply    = $content.IndexOf('foreach ($name in $steps.Keys)')
+        $tag      = $content.IndexOf("-Name 'Version' -Value `$plan.Version")
+        $validate | Should -BeGreaterThan 0
+        $clear    | Should -BeGreaterThan $validate
+        $apply    | Should -BeGreaterThan $clear
+        $tag      | Should -BeGreaterThan $apply
+    }
+}
+
 Describe 'Repository hygiene' {
     It 'includes a LICENSE file' {
         Join-Path $repoRoot 'LICENSE' | Should -Exist

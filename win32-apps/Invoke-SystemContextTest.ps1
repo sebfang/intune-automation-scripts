@@ -28,7 +28,7 @@
     Local .ps1 file to run as SYSTEM, e.g. a detection script or a PSADT/installer test wrapper.
 
 .PARAMETER Command
-    PowerShell command to run as SYSTEM, e.g. 'whoami' or '.\Test-IntuneNetworkEndpoints.ps1'.
+    PowerShell command to run as SYSTEM, e.g. 'whoami' or '..\troubleshooting\Test-IntuneNetworkEndpoints.ps1'.
     Passed as -EncodedCommand, so quotes and special characters are preserved.
 
 .PARAMETER WorkingDirectory

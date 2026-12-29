@@ -46,11 +46,11 @@ Preview from an elevated PowerShell console. This changes nothing:
 .\autopilot-branding\Invoke-AutopilotBranding.ps1 -ConfigPath .\autopilot-branding\config.example.json -WhatIf
 ```
 
-Then create `config.json` and run the script as `SYSTEM` on a test device, from the repository root, with [`Invoke-SystemContextTest.ps1`](../Invoke-SystemContextTest.ps1):
+Then create `config.json` and run the script as `SYSTEM` on a test device, from the repository root, with [`Invoke-SystemContextTest.ps1`](../win32-apps/Invoke-SystemContextTest.ps1):
 
 ```powershell
-.\Invoke-SystemContextTest.ps1 -Command '& .\autopilot-branding\Invoke-AutopilotBranding.ps1 -WhatIf; exit $LASTEXITCODE'   # preview
-.\Invoke-SystemContextTest.ps1 -ScriptPath .\autopilot-branding\Invoke-AutopilotBranding.ps1                               # apply config.json
+.\win32-apps\Invoke-SystemContextTest.ps1 -Command '& .\autopilot-branding\Invoke-AutopilotBranding.ps1 -WhatIf; exit $LASTEXITCODE'   # preview
+.\win32-apps\Invoke-SystemContextTest.ps1 -ScriptPath .\autopilot-branding\Invoke-AutopilotBranding.ps1                               # apply config.json
 ```
 
 The second command makes real changes. Use a virtual machine with a checkpoint.
@@ -58,10 +58,10 @@ The second command makes real changes. Use a virtual machine with a checkpoint.
 ## Package and deploy
 
 1. Copy `Invoke-AutopilotBranding.ps1`, `config.json` and `assets` into a clean folder, so that nothing else is packaged.
-2. Create the package with [`New-IntuneWin32Package.ps1`](../New-IntuneWin32Package.ps1):
+2. From the repository root, create the package with [`New-IntuneWin32Package.ps1`](../win32-apps/New-IntuneWin32Package.ps1):
 
    ```powershell
-   .\New-IntuneWin32Package.ps1 -SourceFolder C:\Packages\AutopilotBranding -SetupFile Invoke-AutopilotBranding.ps1 -OutputFolder C:\Packages\Output
+   .\win32-apps\New-IntuneWin32Package.ps1 -SourceFolder C:\Packages\AutopilotBranding -SetupFile Invoke-AutopilotBranding.ps1 -OutputFolder C:\Packages\Output
    ```
 
 3. Add it in Intune as a **Windows app (Win32)**:

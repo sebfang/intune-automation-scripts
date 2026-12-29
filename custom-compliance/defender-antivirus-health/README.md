@@ -33,11 +33,11 @@ A device with real-time protection off and five-day-old definitions:
 {"DefenderServiceRunning":true,"RealTimeProtectionEnabled":false,"AntivirusSignatureAgeDays":5}
 ```
 
-Test locally from an elevated PowerShell console, or as `SYSTEM` with [`Invoke-SystemContextTest.ps1`](../../Invoke-SystemContextTest.ps1):
+Test locally from an elevated PowerShell console, or as `SYSTEM` with [`Invoke-SystemContextTest.ps1`](../../win32-apps/Invoke-SystemContextTest.ps1):
 
 ```powershell
 .\discovery.ps1
-..\..\Invoke-SystemContextTest.ps1 -ScriptPath .\discovery.ps1
+..\..\win32-apps\Invoke-SystemContextTest.ps1 -ScriptPath .\discovery.ps1
 ```
 
 ## Upload to Intune

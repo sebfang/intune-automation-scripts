@@ -66,10 +66,10 @@ $out = powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Detect-7Zip.ps1
 "STDOUT: [$out]  Exit code: $LASTEXITCODE"
 ```
 
-**2. Test as `SYSTEM`** with [`Invoke-SystemContextTest.ps1`](../Invoke-SystemContextTest.ps1), from an elevated console in the repository root:
+**2. Test as `SYSTEM`** with [`Invoke-SystemContextTest.ps1`](../Invoke-SystemContextTest.ps1), from an elevated console in the `win32-apps` folder:
 
 ```powershell
-.\Invoke-SystemContextTest.ps1 -ScriptPath .\win32-detection\Detect-7Zip.ps1
+.\Invoke-SystemContextTest.ps1 -ScriptPath .\detection\Detect-7Zip.ps1
 ```
 
 That helper describes exit code `0` as "Success" whether or not the app was found. Look for the `Installed:` line in the output.

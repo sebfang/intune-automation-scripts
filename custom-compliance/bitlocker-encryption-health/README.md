@@ -39,11 +39,11 @@ A device with BitLocker suspended (for example after a BIOS update) and one unen
 {"OsDriveProtectionOn":false,"OsDriveFullyEncrypted":true,"OsDriveTpmProtector":true,"OsDriveRecoveryPassword":true,"UnprotectedFixedDataDrives":1}
 ```
 
-Test it from an elevated PowerShell console, or as `SYSTEM` with [`Invoke-SystemContextTest.ps1`](../../Invoke-SystemContextTest.ps1):
+Test it from an elevated PowerShell console, or as `SYSTEM` with [`Invoke-SystemContextTest.ps1`](../../win32-apps/Invoke-SystemContextTest.ps1):
 
 ```powershell
 .\discovery.ps1
-..\..\Invoke-SystemContextTest.ps1 -ScriptPath .\discovery.ps1
+..\..\win32-apps\Invoke-SystemContextTest.ps1 -ScriptPath .\discovery.ps1
 ```
 
 ## Upload to Intune

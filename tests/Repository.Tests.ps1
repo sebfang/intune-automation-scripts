@@ -9,9 +9,12 @@ param ()
 
 BeforeDiscovery {
     $repoRoot = Split-Path -Path $PSScriptRoot -Parent
-    $scripts = Get-ChildItem -Path $repoRoot -Filter '*.ps1' -File | ForEach-Object {
-        @{ Name = $_.Name; Path = $_.FullName }
-    }
+    # Every script in the repository except the tests, wherever it is stored
+    $scripts = Get-ChildItem -Path $repoRoot -Filter '*.ps1' -File -Recurse |
+        Where-Object { $_.DirectoryName -ne $PSScriptRoot } |
+        ForEach-Object {
+            @{ Name = $_.FullName.Substring($repoRoot.Length + 1) -replace '\\', '/'; Path = $_.FullName }
+        }
 }
 
 BeforeAll {
@@ -30,6 +33,14 @@ BeforeAll {
         $attribute = $Ast.ParamBlock.Attributes | Where-Object { $_.TypeName.Name -eq 'CmdletBinding' }
         $named = $attribute.NamedArguments | Where-Object { $_.ArgumentName -eq $Name }
         return $named
+    }
+}
+
+Describe 'Main README: <Name>' -ForEach $scripts {
+    It 'links to the script (or to the policy folder, for custom compliance)' {
+        $readme = Get-Content -Path (Join-Path -Path $repoRoot -ChildPath 'README.md') -Raw
+        $target = $Name -replace '/discovery\.ps1$', '/'
+        $readme.Contains("]($target)") | Should -BeTrue -Because "$target must be in the Contents table"
     }
 }
 
@@ -65,8 +76,8 @@ Describe 'All scripts: <Name>' -ForEach $scripts {
 
 Describe 'Cloud Reporting scripts' {
     It '<Name> requests only the read-only managed devices scope' -ForEach @(
-        @{ Name = 'Get-IntuneStaleDevices.ps1' }
-        @{ Name = 'Export-IntuneComplianceReport.ps1' }
+        @{ Name = 'reporting/Get-IntuneStaleDevices.ps1' }
+        @{ Name = 'reporting/Export-IntuneComplianceReport.ps1' }
     ) {
         $content = Get-Content -Path (Join-Path $repoRoot $Name) -Raw
         $content | Should -Match "DeviceManagementManagedDevices\.Read\.All"
@@ -75,47 +86,47 @@ Describe 'Cloud Reporting scripts' {
     }
 
     It 'Get-IntuneStaleDevices.ps1 uses a server-side lastSyncDateTime filter with a supported operator' {
-        $content = Get-Content -Path (Join-Path $repoRoot 'Get-IntuneStaleDevices.ps1') -Raw
+        $content = Get-Content -Path (Join-Path $repoRoot 'reporting/Get-IntuneStaleDevices.ps1') -Raw
         $content | Should -Match 'lastSyncDateTime lt '
     }
 }
 
 Describe 'Endpoint Troubleshooting & Autopilot scripts' {
     It '<Name> requires administrator rights' -ForEach @(
-        @{ Name = 'Reset-IntuneEnrollmentGuid.ps1' }
-        @{ Name = 'Invoke-TssIntuneDiagnostics.ps1' }
-        @{ Name = 'Get-AutopilotHardwareHash.ps1' }
+        @{ Name = 'troubleshooting/Reset-IntuneEnrollmentGuid.ps1' }
+        @{ Name = 'troubleshooting/Invoke-TssIntuneDiagnostics.ps1' }
+        @{ Name = 'troubleshooting/Get-AutopilotHardwareHash.ps1' }
     ) {
         $parsed = Get-ScriptAst -Path (Join-Path $repoRoot $Name)
         $parsed.Ast.ScriptRequirements.IsElevationRequired | Should -BeTrue
     }
 
     It 'Reset-IntuneEnrollmentGuid.ps1 supports -WhatIf with high confirm impact' {
-        $parsed = Get-ScriptAst -Path (Join-Path $repoRoot 'Reset-IntuneEnrollmentGuid.ps1')
+        $parsed = Get-ScriptAst -Path (Join-Path $repoRoot 'troubleshooting/Reset-IntuneEnrollmentGuid.ps1')
         Get-CmdletBindingArgument -Ast $parsed.Ast -Name 'SupportsShouldProcess' | Should -Not -BeNullOrEmpty
         (Get-CmdletBindingArgument -Ast $parsed.Ast -Name 'ConfirmImpact').Argument.Value | Should -Be 'High'
     }
 
     It 'Reset-IntuneEnrollmentGuid.ps1 backs up keys before removing them' {
-        $content = Get-Content -Path (Join-Path $repoRoot 'Reset-IntuneEnrollmentGuid.ps1') -Raw
+        $content = Get-Content -Path (Join-Path $repoRoot 'troubleshooting/Reset-IntuneEnrollmentGuid.ps1') -Raw
         $content.IndexOf('Export-RegistryKey -PsPath') | Should -BeLessThan $content.IndexOf('Remove-Item -Path $keyPath')
         $content | Should -Match 'ShouldProcess'
     }
 
     It 'Get-AutopilotHardwareHash.ps1 writes the exact Intune CSV header' {
-        $content = Get-Content -Path (Join-Path $repoRoot 'Get-AutopilotHardwareHash.ps1') -Raw
+        $content = Get-Content -Path (Join-Path $repoRoot 'troubleshooting/Get-AutopilotHardwareHash.ps1') -Raw
         $content | Should -Match ([regex]::Escape("'Device Serial Number,Windows Product ID,Hardware Hash'"))
         $content | Should -Match ([regex]::Escape("',Group Tag'"))
     }
 
     It 'Invoke-TssIntuneDiagnostics.ps1 points to the official TSS download' {
-        $content = Get-Content -Path (Join-Path $repoRoot 'Invoke-TssIntuneDiagnostics.ps1') -Raw
+        $content = Get-Content -Path (Join-Path $repoRoot 'troubleshooting/Invoke-TssIntuneDiagnostics.ps1') -Raw
         $content | Should -Match ([regex]::Escape('https://aka.ms/getTSS'))
         $content | Should -Match '-AcceptEula'
     }
 
     It 'Invoke-TssIntuneDiagnostics.ps1 passes TSS parameters by name (hashtable splatting)' {
-        $content = Get-Content -Path (Join-Path $repoRoot 'Invoke-TssIntuneDiagnostics.ps1') -Raw
+        $content = Get-Content -Path (Join-Path $repoRoot 'troubleshooting/Invoke-TssIntuneDiagnostics.ps1') -Raw
         # Array splatting would pass '-CollectLog' etc. to TSS.ps1 as positional strings
         $content | Should -Not -Match "@\('-[A-Za-z]"
         $content | Should -Match "AcceptEula'\]\s*=\s*\`$true"
@@ -123,15 +134,15 @@ Describe 'Endpoint Troubleshooting & Autopilot scripts' {
     }
 
     It 'Test-IntuneNetworkEndpoints.ps1 is read-only' {
-        $content = Get-Content -Path (Join-Path $repoRoot 'Test-IntuneNetworkEndpoints.ps1') -Raw
+        $content = Get-Content -Path (Join-Path $repoRoot 'troubleshooting/Test-IntuneNetworkEndpoints.ps1') -Raw
         $content | Should -Not -Match '(?i)Set-ItemProperty|New-NetFirewallRule|Set-NetFirewall|Remove-Item|netsh(\.exe)?\s+\S+\s+(set|add|delete|reset)'
     }
 }
 
 Describe 'Packaging & SYSTEM context helpers' {
     It '<Name> supports -WhatIf and -Confirm' -ForEach @(
-        @{ Name = 'New-IntuneWin32Package.ps1' }
-        @{ Name = 'Invoke-SystemContextTest.ps1' }
+        @{ Name = 'win32-apps/New-IntuneWin32Package.ps1' }
+        @{ Name = 'win32-apps/Invoke-SystemContextTest.ps1' }
     ) {
         $parsed = Get-ScriptAst -Path (Join-Path $repoRoot $Name)
         Get-CmdletBindingArgument -Ast $parsed.Ast -Name 'SupportsShouldProcess' | Should -Not -BeNullOrEmpty
@@ -139,15 +150,15 @@ Describe 'Packaging & SYSTEM context helpers' {
     }
 
     It 'New-IntuneWin32Package.ps1 points to the official Content Prep Tool and verifies the output' {
-        $content = Get-Content -Path (Join-Path $repoRoot 'New-IntuneWin32Package.ps1') -Raw
+        $content = Get-Content -Path (Join-Path $repoRoot 'win32-apps/New-IntuneWin32Package.ps1') -Raw
         $content | Should -Match ([regex]::Escape('https://github.com/microsoft/Microsoft-Win32-Content-Prep-Tool'))
         $content | Should -Match '\.intunewin'
         $content | Should -Match 'Test-Path -Path \$expectedFile -PathType Leaf'
     }
 
     It 'Invoke-SystemContextTest.ps1 requires administrator rights, links to Sysinternals and warns to check whoami' {
-        $parsed  = Get-ScriptAst -Path (Join-Path $repoRoot 'Invoke-SystemContextTest.ps1')
-        $content = Get-Content -Path (Join-Path $repoRoot 'Invoke-SystemContextTest.ps1') -Raw
+        $parsed  = Get-ScriptAst -Path (Join-Path $repoRoot 'win32-apps/Invoke-SystemContextTest.ps1')
+        $content = Get-Content -Path (Join-Path $repoRoot 'win32-apps/Invoke-SystemContextTest.ps1') -Raw
         $parsed.Ast.ScriptRequirements.IsElevationRequired | Should -BeTrue
         $content | Should -Match ([regex]::Escape('https://learn.microsoft.com/sysinternals/downloads/psexec'))
         $content | Should -Match ([regex]::Escape('nt authority\system'))
@@ -163,7 +174,7 @@ Describe 'Packaging & SYSTEM context helpers' {
 
 Describe 'Remove-ConfigMgrClient.ps1' {
     BeforeAll {
-        $path    = Join-Path -Path $repoRoot -ChildPath 'Remove-ConfigMgrClient.ps1'
+        $path    = Join-Path -Path $repoRoot -ChildPath 'migration/Remove-ConfigMgrClient.ps1'
         $parsed  = Get-ScriptAst -Path $path
         $content = Get-Content -Path $path -Raw
     }
@@ -353,7 +364,7 @@ Describe 'Autopilot Branding' {
 
 Describe 'Win32 detection template' {
     BeforeAll {
-        $path    = Join-Path -Path (Join-Path -Path $repoRoot -ChildPath 'win32-detection') -ChildPath 'Detect-Win32AppTemplate.ps1'
+        $path    = Join-Path -Path (Join-Path -Path $repoRoot -ChildPath 'win32-apps/detection') -ChildPath 'Detect-Win32AppTemplate.ps1'
         $parsed  = Get-ScriptAst -Path $path
         $content = Get-Content -Path $path -Raw
         $commands = $parsed.Ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true)
@@ -406,6 +417,20 @@ Describe 'Win32 detection template' {
 }
 
 Describe 'Repository hygiene' {
+    It 'keeps scripts in folders, with none in the root' {
+        @(Get-ChildItem -Path $repoRoot -Filter '*.ps1' -File).Count | Should -Be 0
+        @(Get-ChildItem -Path $repoRoot -Filter '*.ps1' -File -Recurse).Count | Should -BeGreaterThan 1
+    }
+
+    It 'has no broken relative links in the documentation' {
+        foreach ($file in Get-ChildItem -Path $repoRoot -Filter '*.md' -File -Recurse) {
+            $text = Get-Content -Path $file.FullName -Raw
+            foreach ($link in [regex]::Matches($text, '\]\((?!https?:|#)([^)#]+)')) {
+                Join-Path -Path $file.DirectoryName -ChildPath $link.Groups[1].Value | Should -Exist -Because $file.FullName
+            }
+        }
+    }
+
     It 'includes a LICENSE file' {
         Join-Path $repoRoot 'LICENSE' | Should -Exist
     }

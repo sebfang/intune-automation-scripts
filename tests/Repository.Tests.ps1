@@ -351,6 +351,60 @@ Describe 'Autopilot Branding' {
     }
 }
 
+Describe 'Win32 detection template' {
+    BeforeAll {
+        $path    = Join-Path -Path (Join-Path -Path $repoRoot -ChildPath 'win32-detection') -ChildPath 'Detect-Win32AppTemplate.ps1'
+        $parsed  = Get-ScriptAst -Path $path
+        $content = Get-Content -Path $path -Raw
+        $commands = $parsed.Ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true)
+        $mainTry  = $parsed.Ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.TryStatementAst] }
+    }
+
+    It 'parses without syntax errors' {
+        $parsed.Errors.Count | Should -Be 0
+    }
+
+    It 'has comment-based help with a synopsis and an example' {
+        $help = $parsed.Ast.GetHelpContent()
+        $help.Synopsis | Should -Not -BeNullOrEmpty
+        $help.Examples.Count | Should -BeGreaterThan 0
+    }
+
+    It 'does not require administrator rights' {
+        $parsed.Ast.ScriptRequirements | Should -BeNullOrEmpty
+    }
+
+    It 'contains no hardcoded GUIDs, secrets or URLs' {
+        $content | Should -Not -Match '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
+        $content | Should -Not -Match '(?i)(client_?secret|password)\s*=\s*["''][^"'']+["'']'
+        $content | Should -Not -Match '(?i)https?://'
+    }
+
+    It 'writes to STDOUT once, only when the app is detected' {
+        $names = @($commands | ForEach-Object { $_.GetCommandName() })
+        foreach ($name in 'Write-Host', 'Write-Warning', 'Write-Verbose', 'Write-Information', 'Write-Error') {
+            $names | Should -Not -Contain $name
+        }
+        $output = @($commands | Where-Object { $_.GetCommandName() -eq 'Write-Output' })
+        $output.Count | Should -Be 1
+        $condition = $output[0].Parent.Parent.Parent
+        $condition.GetType().Name | Should -Be 'IfStatementAst'
+        $condition.Clauses[0].Item1.Extent.Text | Should -Be '$detected'
+    }
+
+    It 'ends with exit 0 for a result, and STDERR with exit 1 for an error' {
+        @($mainTry).Count | Should -Be 1
+        $mainTry.Body.Statements[-1].Extent.Text | Should -Be 'exit 0'
+        $mainTry.CatchClauses[0].Body.Statements[-1].Extent.Text | Should -Be 'exit 1'
+        $mainTry.CatchClauses[0].Extent.Text | Should -Match '\[Console\]::Error\.WriteLine'
+    }
+
+    It 'searches the 64-bit and WOW6432Node uninstall locations' {
+        $content | Should -Match ':\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall'
+        $content | Should -Match ':\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall'
+    }
+}
+
 Describe 'Repository hygiene' {
     It 'includes a LICENSE file' {
         Join-Path $repoRoot 'LICENSE' | Should -Exist

@@ -6,7 +6,7 @@ PowerShell scripts for Microsoft Intune administration and Windows endpoint trou
 
 1. **Cloud Reporting (Microsoft Graph):** read-only tenant reports for device hygiene and compliance evidence.
 2. **Endpoint Troubleshooting & Autopilot (Local):** scripts run on a Windows device to diagnose enrolment problems and prepare Autopilot registration.
-3. **Win32 Packaging & SYSTEM Context Testing:** helpers for packaging Win32 apps and reproducing the Intune Management Extension's `SYSTEM` context.
+3. **Win32 Packaging & SYSTEM Context Testing:** helpers for packaging Win32 apps, detecting them (template in [`win32-detection/`](win32-detection/)) and reproducing the Intune Management Extension's `SYSTEM` context.
 4. **Intune Remediations:** a detection and remediation script pair in [`remediations/`](remediations/).
 5. **ConfigMgr to Intune Migration:** a helper to detect and, optionally, remove the Configuration Manager client.
 6. **Custom Compliance:** Intune custom compliance policies (discovery script and rules file) in [`custom-compliance/`](custom-compliance/).
@@ -28,6 +28,7 @@ PowerShell scripts for Microsoft Intune administration and Windows endpoint trou
 | Endpoint & Autopilot | `Test-IntuneNetworkEndpoints.ps1` | Local device → Microsoft endpoints | No (read-only network tests) |
 | Packaging & SYSTEM | `New-IntuneWin32Package.ps1` | Local files | Creates a `.intunewin` file (`-WhatIf` supported) |
 | Packaging & SYSTEM | `Invoke-SystemContextTest.ps1` | Local device as `SYSTEM` | Runs what you specify as `SYSTEM` (`-WhatIf` supported) |
+| Packaging & SYSTEM | `win32-detection/Detect-Win32AppTemplate.ps1` | Intune Win32 app detection | No (read-only; optional log file) |
 | Remediations | `remediations/Detect-ImeServiceHealth.ps1` | Intune Remediations | No (detection only) |
 | Remediations | `remediations/Remediate-ImeServiceHealth.ps1` | Intune Remediations | Yes: sets the IME service to Automatic and starts it |
 | Migration | `Remove-ConfigMgrClient.ps1` | Local device | Only with `-Uninstall` (`-WhatIf` supported) |
@@ -315,6 +316,18 @@ Command mode writes a log (`SystemContextTest_<timestamp>.log`) with the target,
 
 > ⚠️ **SYSTEM context warning:** a `SYSTEM` session has full control of the device. Confirm the identity with `whoami` (expected: `nt authority\system`), **close the `SYSTEM` window immediately after testing**, and use this only on test devices you are authorised to administer. `-ExecutionPolicy Bypass` is applied only to the single `SYSTEM` PowerShell process that is started.
 
+### `win32-detection/Detect-Win32AppTemplate.ps1`
+
+A reusable template for a Win32 app's custom detection script. Edit the configuration section at the top to check either a **file and its version** or an **uninstall entry in the registry** (64-bit and `WOW6432Node`).
+
+| Result | STDOUT | Exit code |
+|---|---|---|
+| Installed, version new enough | `Installed: <AppName> <Version>` | `0` |
+| Missing or older version | Nothing | `0` |
+| Error | Nothing (details go to STDERR) | `1` |
+
+The three tools work together: package the app with `New-IntuneWin32Package.ps1`, detect it with a copy of this template, and test that copy with `Invoke-SystemContextTest.ps1`. The [template README](win32-detection/README.md) explains Intune's detection contract, how to adapt the placeholders and how to test.
+
 ---
 
 ## 4. Intune Remediations
@@ -410,7 +423,8 @@ Every push runs a [GitHub Actions workflow](.github/workflows/ci.yml) on a Linux
   - the `exit 0` / `exit 1` contract and read-only detection in the Remediations pair;
   - in the ConfigMgr helper, the uninstall only runs behind `-Uninstall` and confirmation, after an Intune enrolment check;
   - in each custom compliance policy, compressed JSON output, valid rules with supported operators and data types, and every rule setting discovered by the script;
-  - in Autopilot Branding, valid sample configuration, validation before any change, and a detection tag written only after success.
+  - in Autopilot Branding, valid sample configuration, validation before any change, and a detection tag written only after success;
+  - in the Win32 detection template, a single STDOUT line written only when the app is detected, errors sent to STDERR with `exit 1`, and no administrator requirement.
 
 Run them locally:
 
